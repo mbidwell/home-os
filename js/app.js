@@ -10,7 +10,7 @@ import * as A from './aisles.js';
 import * as R from './routines.js';
 import { parseStock } from './stock.js';
 
-const VERSION = '32';
+const VERSION = '33';
 const T = window.homeosTheme;
 const Q = new URLSearchParams(location.search);
 const PREVIEW = T.isPreview ? Q.get('preview') : null; // local screenshots only
@@ -2621,7 +2621,7 @@ function debugReadout() {
   document.body.appendChild(probe);
   const sab = probe.getBoundingClientRect().height; probe.remove();
   const nav = document.querySelector('.dockwrap');
-  el.textContent = `screen ${screen.height}  gap ${getComputedStyle(document.documentElement).getPropertyValue('--vgap') || '0'}\ninnerHeight ${innerHeight}\nvisualViewport ${Math.round(visualViewport?.height ?? 0)}\nsafe-area bottom ${sab}\nnav bottom ${nav ? Math.round(nav.getBoundingClientRect().bottom) : '-'}\nstandalone ${installed()}\nqueue ${state.queue.length}`;
+  el.textContent = `screen ${screen.height}  fix ${document.documentElement.getAttribute('data-vfix') ? `on (${document.documentElement.getAttribute('data-vfix')})` : 'off'}\ninnerHeight ${innerHeight}\nvisualViewport ${Math.round(visualViewport?.height ?? 0)}\nsafe-area bottom ${sab}\nnav bottom ${nav ? Math.round(nav.getBoundingClientRect().bottom) : '-'}\nstandalone ${installed()}\nqueue ${state.queue.length}`;
 }
 addEventListener('resize', debugReadout);
 visualViewport?.addEventListener('resize', debugReadout);

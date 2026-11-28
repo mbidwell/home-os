@@ -62,17 +62,16 @@
   apply();
 })();
 
-// iPhone home-screen apps sometimes get a window shorter than the screen (the bottom edge stops above the home bar),
-// which leaves a gap under the tab bar. When that happens, stretch the app down to the real bottom of the screen.
+// iPhone home-screen apps sometimes get a window shorter than the screen (measured on the phone: 894 tall on a 956 screen).
+// Nothing draws below that window, so the app stays inside it and drops the home-bar spacing at the bottom,
+// which would otherwise land as an empty strip above the window's bottom edge (same fix as the baby tracker).
 (function () {
   var standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
   if (!standalone) return;
   function fit() {
-    var portrait = innerHeight > innerWidth;
-    var screenH = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
-    var gap = Math.round(screenH - innerHeight);
-    // Only the known short-window case: a small gap, never a keyboard (which shrinks the visual viewport instead).
-    document.documentElement.style.setProperty('--vgap', gap > 0 && gap < 80 ? gap + 'px' : '0px');
+    var root = document.documentElement, gap = screen.height - innerHeight;
+    if (innerHeight > innerWidth && gap > 20 && gap <= 120) root.setAttribute('data-vfix', String(Math.round(gap)));
+    else root.removeAttribute('data-vfix');
   }
   fit();
   addEventListener('resize', fit);
