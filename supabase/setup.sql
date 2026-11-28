@@ -474,6 +474,36 @@ begin
   end if;
 end $$;
 
+-- 12. House info: where things are and what size to buy (shared notes, no passwords or account numbers).
+create table if not exists public.house_info (
+  id         uuid primary key default gen_random_uuid(),
+  label      text not null check (char_length(btrim(label)) between 1 and 60),
+  value      text check (value is null or char_length(value) <= 1000),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  deleted_at timestamptz
+);
+do $$
+begin
+  alter table public.house_info enable row level security;
+  create or replace trigger house_info_touch before update on public.house_info for each row execute function public.touch_updated_at();
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'house_info' and policyname = 'members read') then
+    create policy "members read" on public.house_info for select to authenticated using (public.is_household_member());
+  end if;
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'house_info' and policyname = 'members add') then
+    create policy "members add" on public.house_info for insert to authenticated with check (public.is_household_member());
+  end if;
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'house_info' and policyname = 'members edit') then
+    create policy "members edit" on public.house_info for update to authenticated using (public.is_household_member()) with check (public.is_household_member());
+  end if;
+  revoke all on public.house_info from anon;
+  grant select, insert, update on public.house_info to authenticated;
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
+     and not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'house_info') then
+    alter publication supabase_realtime add table public.house_info;
+  end if;
+end $$;
+
 -- 8. Calendar sync every 30 minutes (after deploying the calendar-sync function).
 --    Replace PROJECT-REF with your project's ref (the part before .supabase.co).
 --

@@ -10,19 +10,19 @@ import * as A from './aisles.js';
 import * as R from './routines.js';
 import { parseStock } from './stock.js';
 
-const VERSION = '39';
+const VERSION = '41';
 const T = window.homeosTheme;
 const Q = new URLSearchParams(location.search);
 const PREVIEW = T.isPreview ? Q.get('preview') : null; // local screenshots only
 const $app = document.getElementById('app');
 const K = { profiles: 'homeos-profiles', queue: 'homeos-queue', rows: 'homeos-rows', loc: 'homeos-kitchen-loc', later: 'homeos-partner-later', stores: 'homeos-store-memory', choreTab: 'homeos-chore-tab', lists: 'homeos-task-lists', who: 'homeos-chore-who', debug: 'homeos-debug', ktab: 'homeos-kitchen-tab', calapp: 'homeos-cal-app', seen: 'homeos-cheer-seen', gstore: 'homeos-grocery-store', backup: 'homeos-last-backup' };
 const TABLES = ['grocery_items', 'staples', 'pantry_items', 'tasks', 'task_events',
-  'calendar_events', 'calendar_sync', 'day_settings', 'day_overrides', 'kid_items', 'recipes', 'meal_plan', 'cheers', 'routines'];
+  'calendar_events', 'calendar_sync', 'day_settings', 'day_overrides', 'kid_items', 'recipes', 'meal_plan', 'cheers', 'routines', 'house_info'];
 // Tables keyed by something other than id.
 const PK = { calendar_events: 'uid', calendar_sync: 'source', day_settings: 'id', day_overrides: 'date', meal_plan: 'slot' };
 const pkOf = (t) => PK[t] || 'id';
 // Newer tables: if one isn't set up yet, keep going without it instead of failing the whole sync.
-const OPTIONAL = new Set(['calendar_events', 'calendar_sync', 'day_settings', 'day_overrides', 'kid_items', 'recipes', 'meal_plan', 'cheers', 'routines']);
+const OPTIONAL = new Set(['calendar_events', 'calendar_sync', 'day_settings', 'day_overrides', 'kid_items', 'recipes', 'meal_plan', 'cheers', 'routines', 'house_info']);
 // What each table pulls. History (task_events) is add-only: the most recent stretch is enough on a phone.
 const TABLE_Q = {
   task_events: 'task_events?select=*&order=at.desc&limit=800',
@@ -40,7 +40,7 @@ const ls = {
   del(k) { try { localStorage.removeItem(k); } catch {} }
 };
 
-const emptyRows = () => ({ grocery_items: [], staples: [], pantry_items: [], tasks: [], task_events: [], calendar_events: [], calendar_sync: [], day_settings: [], day_overrides: [], kid_items: [], recipes: [], meal_plan: [], cheers: [], routines: [] });
+const emptyRows = () => ({ grocery_items: [], staples: [], pantry_items: [], tasks: [], task_events: [], calendar_events: [], calendar_sync: [], day_settings: [], day_overrides: [], kid_items: [], recipes: [], meal_plan: [], cheers: [], routines: [], house_info: [] });
 const state = {
   profiles: ls.get(K.profiles, []),
   rows: { ...emptyRows(), ...ls.get(K.rows, {}) },
@@ -221,6 +221,8 @@ const I = {
 };
 const ic = (k, c = 'i') => `<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg>`;
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => ((Math.random() * 16) | 0).toString(16)));
+// Escape text, then make web links tappable (they open in a new tab). Only http(s) links.
+const linkify = (t) => esc(t).replace(/https?:\/\/[^\s<]+[^\s<.,)]/g, (u) => `<a class="hlink2" href="${u}" target="_blank" rel="noopener">${u.replace(/^https?:\/\/(www\.)?/, '').slice(0, 38)}${u.length > 46 ? '…' : ''}</a>`);
 const norm = (s) => String(s || '').trim().toLowerCase();
 const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
@@ -559,7 +561,7 @@ function phoneLine(th) {
 }
 
 // Pages you reach from a link get a back button to where they came from.
-const BACK = { events: ['#/settings', 'Settings'], calendar: ['#/home', 'Today'], kids: ['#/home', 'Today'], reset: ['#/chores', 'Chores'] };
+const BACK = { events: ['#/settings', 'Settings'], calendar: ['#/home', 'Today'], kids: ['#/home', 'Today'], reset: ['#/chores', 'Chores'], house: ['#/settings', 'Settings'] };
 function header(eyebrow, title) {
   const b = BACK[route()];
   const back = b ? `<a class="back press" href="${b[0]}" aria-label="Back to ${b[1]}">${ic('back')}${b[1]}</a>` : '';
@@ -1069,6 +1071,49 @@ function fitFor(c, today = todayStr()) {
 const dayShort = (d) => (d === todayStr() ? 'today' : d === S.addDays(todayStr(), 1) ? 'tomorrow' : shortDay(d, { weekday: 'long' }));
 const fitRow = (c, f) => `<div class="fitrow"><span>${esc(f.busy)} that day. Better ${esc(dayShort(f.date))} (${f.why}).</span><button class="mini press" data-act="cmove" data-id="${c.id}" data-date="${f.date}">Move</button></div>`;
 
+// "Fit this week": spread this week's chores (mine and Either) across days by how full each day is.
+function weekFit() {
+  const td = todayStr(), end = S.addDays(td, 6);
+  const mineOrEither = (c) => !c.assignee || c.assignee === myId();
+  const cs = choresAll().filter((c) => c.active && c.due_date && mineOrEither(c) && S.intervalDays(c) >= 5 && S.shownDue(c, td) <= end);
+  const days = [0, 1, 2, 3, 4, 5, 6].map((i) => { const d = S.addDays(td, i); return { date: d, load: loadOf(d) }; });
+  const moves = F.planWeek(cs.map((c) => ({ id: c.id, due: c.due_date < td ? c.due_date : S.shownDue(c, td), size: F.sizeOf(c), slack: F.slackFor(c) })), days, td);
+  return moves.map((m) => ({ ...m, on: true }));
+}
+const loadWord = (d) => ({ free: 'day off', light: 'on call', busy: 'busy', unknown: 'not posted' }[loadOf(d)]);
+function fitWeekSheet() {
+  const xs = ui.fitw || [];
+  if (!xs.length) return `<h2>Fit this week<button class="lnk" data-act="close">Done</button></h2><p class="empty">This week already fits your schedule. Nothing needs to move.</p>`;
+  const n = xs.filter((x) => x.on).length, td = todayStr();
+  const label = (d) => (d < td ? S.dueLabel(d, td) : `${dayShort(d).charAt(0).toUpperCase()}${dayShort(d).slice(1)}`);
+  const row = (x, i) => { const c = findRow('tasks', x.id); return c ? `<div class="it ing" data-act="fwtog" data-i="${i}" role="checkbox" aria-checked="${x.on}"><span class="cb${x.on ? ' on' : ''}">${x.on ? ic('check') : ''}</span><span class="nm">${esc(c.title)}<small>${esc(label(x.from))} → ${esc(dayShort(x.to))} (${loadWord(x.to)})${F.sizeOf(c) === 'big' ? ' · Big' : ''}</small></span></div>` : ''; };
+  return `<h2>Fit this week<button class="lnk" data-act="close">Cancel</button></h2>
+    <p class="hint" style="margin-top:0">Big chores go to your days off, a few small ones fit on call days, and busy days stay light. Uncheck anything you’d rather keep.</p>
+    <div class="scroll"><div class="list">${xs.map(row).join('')}</div></div>
+    <div class="foot2"><button class="pri press" data-act="fwapply"${n ? '' : ' disabled'}>${ic('check')}${n ? `Move ${plural(n, 'chore')}` : 'Nothing checked'}</button></div>`;
+}
+
+/* House info: the things everyone says to write down once. Shared by both phones. */
+const HOUSE_SUGGEST = ['Main water shut-off', 'Breaker panel', 'HVAC filter size', 'Fridge water filter', 'Water heater', 'Paint colors', 'Trash and recycling days'];
+function houseView() {
+  const rows = live('house_info').sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+  const missing = HOUSE_SUGGEST.filter((l) => !rows.some((r) => norm(r.label) === norm(l)));
+  return `${header('Shared by both phones', 'House info')}
+  <main>
+    <p class="rs-sum">Where things are and what size to buy, written down once. Don’t store passwords or account numbers here.</p>
+    ${rows.length ? `<div class="list rise">${rows.map((r) => `<div class="it"><button class="nm" data-act="hiitem" data-id="${r.id}">${esc(r.label)}<small>${r.value ? esc(r.value).replace(/\n/g, '<br>') : 'Tap to fill in'}</small></button></div>`).join('')}</div>` : ''}
+    ${missing.length ? `${sec('Add')}<div class="gear">${missing.map((l) => `<button class="pick press" data-act="hiadd" data-v="${esc(l)}">${ic('plus')}${esc(l)}</button>`).join('')}</div>` : ''}
+    <form class="qa slim" data-form="hinew" autocomplete="off"><div class="row"><input class="fld" name="name" type="text" placeholder="Something else (sprinkler shut-off, gate code…)" maxlength="60" enterkeyhint="done" aria-label="New item"><button class="add press" type="submit" aria-label="Add">${ic('plus')}</button></div></form>
+  </main>
+  ${dock('settings')}`;
+}
+function houseSheet(r) {
+  if (!r || r.deleted_at) return '';
+  return `<h2><input class="ttl" data-hf="label" data-id="${r.id}" value="${esc(r.label)}" maxlength="60" aria-label="Name" enterkeyhint="done"><button class="lnk" data-act="close">Done</button></h2>
+    <div class="scroll"><textarea class="ta" data-hf="value" data-id="${r.id}" rows="5" placeholder="Where it is, size, model, notes…">${esc(r.value || '')}</textarea>
+    <button class="ghost press" data-act="hidel" data-id="${r.id}" style="margin-top:14px">Delete</button></div>`;
+}
+
 function choreRow(c, today) {
   const fit = fitFor(c, today);
   const due = S.shownDue(c, today), late = S.isOverdue(c, today);
@@ -1078,7 +1123,7 @@ function choreRow(c, today) {
     ${c.howto ? `<button class="qbtn press" data-act="howto" data-id="${c.id}" aria-expanded="${!!open}" aria-label="How to">${ic('q')}</button>` : ''}
     <span class="who${whoKey(c) === 'me' ? ' me' : ''}" title="${esc(whoLine(c))}">${esc(whoInitial(c))}</span></div>
     ${fit ? fitRow(c, fit) : ''}
-    ${open ? `<div class="howto"><ol>${c.howto.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => `<li>${esc(l.replace(/^\d+[.)]\s*/, ''))}</li>`).join('')}</ol></div>` : ''}`;
+    ${open ? `<div class="howto"><ol>${c.howto.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => `<li>${linkify(l.replace(/^\d+[.)]\s*/, ''))}</li>`).join('')}</ol></div>` : ''}`;
 }
 
 function choresView() {
@@ -1119,6 +1164,7 @@ function choresView() {
     ${heroHtml}
     ${!list.length && !off.length ? `<p class="empty">${choresAll().length ? 'Nothing for this filter.' : 'No chores yet. Import your list in Settings, or add one below.'}</p>` : ''}
     ${sections}${laterHtml}${offHtml}
+    ${calOwner() && calOwner() === myId() ? `<button class="more press fitw" data-act="fitweek">${ic('cal')}Fit this week to my schedule</button>` : ''}
     <div class="crow"><button class="more press" data-act="cnew">${ic('plus')}New chore</button><a class="more press" href="#/reset">${ic('reset')}Sunday reset</a></div>
   </main>
   ${dock('chores')}`;
@@ -1832,11 +1878,13 @@ function sheetView() {
   else if (s.type === 'planpaste') body = planPasteSheet();
   else if (s.type === 'routine') body = routineSheet(findRow('routines', s.id));
   else if (s.type === 'sayall') body = sayAllSheet();
+  else if (s.type === 'fitweek') body = fitWeekSheet();
+  else if (s.type === 'house') body = houseSheet(findRow('house_info', s.id));
   else if (s.type === 'sayreview') body = sayReviewSheet();
   else if (s.type === 'plan') body = planSheet();
   else if (s.type === 'addcal') { const k = findRow('kid_items', s.id); body = k && k.starts_at ? `<h2>${esc(k.title)}</h2><div class="list opts"><a class="opt press" target="_blank" rel="noopener" href="${gcalLink(k)}">Google Calendar${ic('chev')}</a><button class="opt press" data-act="ics" data-id="${k.id}">Apple Calendar, with a 1 hour alert${ic('chev')}</button></div><p class="hint">To skip this step, pick your calendar in Settings.</p>` : ''; }
   if (!body) { ui.sheet = null; return ''; }
-  return `<div class="scrim" data-act="close"></div><div class="bs${['addfrom', 'chore', 'meal', 'recipe', 'ingr', 'ai', 'paste', 'planpaste', 'plan', 'routine', 'sayall', 'sayreview'].includes(s.type) ? '' : ' short'}" role="dialog" aria-modal="true">
+  return `<div class="scrim" data-act="close"></div><div class="bs${['addfrom', 'chore', 'meal', 'recipe', 'ingr', 'ai', 'paste', 'planpaste', 'plan', 'routine', 'sayall', 'sayreview', 'fitweek'].includes(s.type) ? '' : ' short'}" role="dialog" aria-modal="true">
     <div class="grab" data-act="close"></div>${body}</div>`;
 }
 
@@ -1964,6 +2012,7 @@ function settingsView() {
       ${myNotes().map((n) => `<div class="fl note"><span>${esc(n.text)}</span><button class="plus press" data-act="cheerdel" data-id="${n.id}" aria-label="Remove note">${ic('x')}</button></div>`).join('')}
       <button class="fl press" data-act="cheertry">Preview a cheer<span class="v">${ic('star')}</span></button>
     </div>` : ''}
+    <a class="fl press grp rise d1 hlink" href="#/house">House info<span class="v">${live('house_info').length ? plural(live('house_info').length, 'item') : 'Water shut-off, filters…'} ${ic('chev')}</span></a>
     <p class="gt">Lists</p>
     <div class="grp rise d1">
       <label class="fl press">Import Costco list<span class="v">${costco ? `${costco} items` : 'CSV file'}</span><input class="hide" type="file" accept=".csv,text/csv" data-act="costcocsv"></label>
@@ -2056,7 +2105,7 @@ async function importChores(file) {
 
 /* ---------- render + events ---------- */
 let current = '';
-const ROUTES = ['home', 'grocery', 'kitchen', 'chores', 'reset', 'settings', 'calendar', 'kids', 'events'];
+const ROUTES = ['home', 'grocery', 'kitchen', 'chores', 'reset', 'settings', 'calendar', 'kids', 'events', 'house'];
 function route() {
   if (!api.getSession()) return 'signin';
   if (PREVIEW && PREVIEW !== 'signin' && !location.hash) return PREVIEW;
@@ -2064,7 +2113,7 @@ function route() {
   return ROUTES.includes(h) ? h : 'home';
 }
 
-const VIEWS = { signin: signinView, home: homeView, grocery: groceryView, kitchen: kitchenView, chores: choresView, reset: resetView, settings: settingsView, calendar: calendarView, kids: kidsView, events: eventsView };
+const VIEWS = { signin: signinView, home: homeView, grocery: groceryView, kitchen: kitchenView, chores: choresView, reset: resetView, settings: settingsView, calendar: calendarView, kids: kidsView, events: eventsView, house: houseView };
 
 function render({ soft = false, keepFocus = null, fx = null } = {}) {
   const r = route();
@@ -2120,6 +2169,14 @@ $app.addEventListener('submit', async (e) => {
     if (!from || !to) return;
     if (to < from) [from, to] = [to, from];
     updateRow('routines', r.id, { breaks: [...(r.breaks || []), { from, to, label: f.label.value.trim().slice(0, 40) || 'Break' }].sort((a, b) => a.from.localeCompare(b.from)) });
+    render({ soft: true, keepFocus: '__none' });
+    return;
+  }
+  if (kind === 'hinew') {
+    const label = f.name.value.trim().slice(0, 60);
+    if (!label) return;
+    const r = insertRow('house_info', { label, value: null });
+    ui.sheet = { type: 'house', id: r.id };
     render({ soft: true, keepFocus: '__none' });
     return;
   }
@@ -2382,6 +2439,17 @@ $app.addEventListener('click', (e) => {
     }
     case 'cnew': { const c = newChore(); ui.sheet = { type: 'chore', id: c.id }; render({ soft: true, keepFocus: '.bs .ttl' }); $app.querySelector('.bs .ttl')?.select(); return; }
     case 'cwho': { const v = t.dataset.v; updateRow('tasks', id, { assignee: v === 'me' ? myId() : v === 'partner' ? partnerId() : null }); return soft(); }
+    case 'fitweek': ui.fitw = weekFit(); ui.sheet = { type: 'fitweek' }; return soft();
+    case 'fwtog': { const x = ui.fitw?.[+t.dataset.i]; if (x) x.on = !x.on; return soft([[`[data-act="fwtog"][data-i="${t.dataset.i}"] .cb`, 'jelly']]); }
+    case 'fwapply': {
+      const xs = (ui.fitw || []).filter((x) => x.on);
+      xs.forEach((x) => updateRow('tasks', x.id, { due_date: x.to }));
+      offerUndo(`Moved ${plural(xs.length, 'chore')}`, () => xs.forEach((x) => updateRow('tasks', x.id, { due_date: x.from })));
+      ui.fitw = null; ui.sheet = null; return soft();
+    }
+    case 'hiadd': { const r = insertRow('house_info', { label: t.dataset.v, value: null }); ui.sheet = { type: 'house', id: r.id }; return soft(); }
+    case 'hiitem': ui.sheet = { type: 'house', id }; return soft();
+    case 'hidel': { const r = { ...findRow('house_info', id) }; removeRow('house_info', id); offerUndo(`Deleted ${r.label}`, () => restoreRow('house_info', r)); ui.sheet = null; return soft(); }
     case 'csize': updateRow('tasks', id, { effort: t.dataset.v }); return soft();
     case 'cmove': { updateRow('tasks', id, { due_date: t.dataset.date }); return soft([[`.it:has([data-id="${id}"])`, 'pop']]); }
     case 'cmode': updateRow('tasks', id, { repeat_mode: t.dataset.v }); return soft();
@@ -2522,6 +2590,13 @@ $app.addEventListener('change', (e) => {
     else if (ds.kf === 'starts_at') v = v ? new Date(v).toISOString() : null;
     else v = v.trim() || null;
     updateRow('kid_items', ds.id, { [ds.kf]: v });
+    return render({ soft: true, keepFocus: '__none' });
+  }
+  if (ds.hf && ds.id) {
+    let v = e.target.value;
+    if (ds.hf === 'label') { v = v.trim().slice(0, 60); if (!v) return render({ soft: true, keepFocus: '__none' }); }
+    else v = v.replace(/\s+$/, '').slice(0, 1000) || null;
+    updateRow('house_info', ds.id, { [ds.hf]: v });
     return render({ soft: true, keepFocus: '__none' });
   }
   if (ds.rtf && ds.id) {

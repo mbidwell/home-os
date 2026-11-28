@@ -30,3 +30,52 @@ export function betterDay(due, today, slack, loadOf) {
   }
   return best;
 }
+
+// How much chore work a day can hold, by how full it is. Big chores count 2, quick ones 1.
+export const CAPACITY = { free: 5, light: 2, busy: 1, unknown: 3 };
+const weightOf = (size) => (size === 'big' ? 2 : 1);
+
+/**
+ * Spread this week's chores across days by schedule instead of by weekday.
+ * chores: [{ id, due, size: 'big'|'quick', slack }]  (due may be before today: overdue)
+ * days:   [{ date, load: 'busy'|'light'|'free'|'unknown' }] in order, today first.
+ * Big chores never go on busy days. Each chore stays on its due day if that day has room;
+ * otherwise it moves to the nearest day (earlier first, never before today) within its slack that has room.
+ * Overdue chores go to the first day with room. Returns [{ id, from, to }] for chores that should move.
+ */
+export function planWeek(chores, days, today) {
+  if (!days.length) return [];
+  const used = Object.fromEntries(days.map((d) => [d.date, 0]));
+  const loadOf = Object.fromEntries(days.map((d) => [d.date, d.load]));
+  const last = days[days.length - 1].date;
+  const fits = (c, date) => {
+    const l = loadOf[date];
+    if (!l) return false;
+    if (c.size === 'big' && l === 'busy') return false;
+    return used[date] + weightOf(c.size) <= CAPACITY[l];
+  };
+  const moves = [];
+  // Overdue first (oldest first), then by due date; big before quick on the same day so they claim the free days.
+  const order = [...chores].sort((a, b) => a.due.localeCompare(b.due) || (weightOf(b.size) - weightOf(a.size)));
+  for (const c of order) {
+    const anchor = c.due < today ? today : c.due;
+    let pick = null;
+    if (c.due >= today && fits(c, c.due)) pick = c.due;
+    else {
+      const lo = c.due < today ? today : (S.addDays(c.due, -2) > today ? S.addDays(c.due, -2) : today);
+      const hi = c.due < today ? last : (S.addDays(c.due, c.slack) < last ? S.addDays(c.due, c.slack) : last);
+      const cands = [];
+      for (let d = lo; d <= hi; d = S.addDays(d, 1)) if (fits(c, d)) cands.push(d);
+      // Nearest to the anchor, with days off preferred over on-call or busy days; ties go earlier.
+      const pen = { free: 0, unknown: 1, light: 2, busy: 3 };
+      const late = c.due < today; // overdue: the earliest day with room, whatever kind of day it is
+      const score = (d) => (late ? S.diffDays(d, today) : Math.abs(S.diffDays(d, anchor)) + pen[loadOf[d]]);
+      cands.sort((x, y) => score(x) - score(y) || x.localeCompare(y));
+      pick = cands[0] || null;
+    }
+    if (!pick) continue; // nowhere better: leave it where it is
+    used[pick] += weightOf(c.size);
+    if (pick !== c.due) moves.push({ id: c.id, from: c.due, to: pick });
+  }
+  return moves;
+}

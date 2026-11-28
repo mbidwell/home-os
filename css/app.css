@@ -608,3 +608,10 @@ body::before { content: ""; position: fixed; left: 0; right: 0; top: 0; height: 
 /* Sheets sit above the keyboard and follow any page shift iOS makes while typing. */
 .bs { bottom: var(--kb, 0px); top: calc(var(--vvtop, 0px) + env(safe-area-inset-top) + 64px); transition: bottom .2s ease; }
 @media (prefers-reduced-motion: reduce) { .bs { transition: none; } }
+.fitw { margin-top: 6px; }
+.hlink { display: flex; align-items: center; justify-content: space-between; margin: 18px 0 0; padding: 0 18px; min-height: 56px; font-weight: 600; }
+.hlink .v { display: inline-flex; align-items: center; gap: 4px; color: var(--ink2); font-weight: 500; }
+.hlink .v svg.i { width: 18px; height: 18px; }
+.gear .pick { display: inline-flex; align-items: center; gap: 4px; }
+.gear .pick svg.i { width: 15px; height: 15px; }
+.howto a.hlink2 { color: var(--ink); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
