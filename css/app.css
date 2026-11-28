@@ -605,3 +605,6 @@ body::before { content: ""; position: fixed; left: 0; right: 0; top: 0; height: 
 #app > .dockwrap { background: var(--bg); }
 /* One clean card: the layered "more cards behind" look suggested swiping that isn't there. */
 .stack::before, .stack::after { display: none; }
+/* Sheets sit above the keyboard and follow any page shift iOS makes while typing. */
+.bs { bottom: var(--kb, 0px); top: calc(var(--vvtop, 0px) + env(safe-area-inset-top) + 64px); transition: bottom .2s ease; }
+@media (prefers-reduced-motion: reduce) { .bs { transition: none; } }

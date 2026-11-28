@@ -77,3 +77,18 @@
   addEventListener('resize', fit);
   addEventListener('orientationchange', function () { setTimeout(fit, 300); });
 })();
+
+// Keyboard-aware sheets: when the on-screen keyboard is up, bottom sheets end above it instead of being pushed off the top.
+(function () {
+  var vv = window.visualViewport;
+  if (!vv) return;
+  function kb() {
+    var root = document.documentElement;
+    var hidden = Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop));
+    root.style.setProperty('--kb', hidden > 80 ? hidden + 'px' : '0px'); // ignore small changes (toolbars)
+    root.style.setProperty('--vvtop', Math.max(0, Math.round(vv.offsetTop)) + 'px');
+  }
+  vv.addEventListener('resize', kb);
+  vv.addEventListener('scroll', kb);
+  kb();
+})();

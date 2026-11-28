@@ -10,7 +10,7 @@ import * as A from './aisles.js';
 import * as R from './routines.js';
 import { parseStock } from './stock.js';
 
-const VERSION = '38';
+const VERSION = '39';
 const T = window.homeosTheme;
 const Q = new URLSearchParams(location.search);
 const PREVIEW = T.isPreview ? Q.get('preview') : null; // local screenshots only
@@ -2314,7 +2314,7 @@ $app.addEventListener('click', (e) => {
     }
     case 'aiopen': ui.sheet = { type: 'ai' }; return soft();
     case 'aicopy': copyPrompt(t); return;
-    case 'pasteopen': ui.sheet = { type: 'paste' }; render({ soft: true, keepFocus: '#pastebox' }); return;
+    case 'pasteopen': ui.sheet = { type: 'paste' }; return soft(); // no auto keyboard: tap the box when ready
     case 'pastesave': {
       const box = $app.querySelector('#pastebox'), text = box ? box.value : '';
       if (!text.trim()) { box?.focus(); return; }
@@ -2330,7 +2330,7 @@ $app.addEventListener('click', (e) => {
       offerUndo(`Cleared ${plural(was.length, 'meal')}`, () => was.forEach((m) => setMeal(m.slot, { recipe_id: m.recipe_id, text: m.text })));
       return soft();
     }
-    case 'planopen': ui.planErr = null; ui.sheet = { type: 'planpaste' }; render({ soft: true, keepFocus: '#planbox' }); return;
+    case 'planopen': ui.planErr = null; ui.sheet = { type: 'planpaste' }; return soft();
     case 'planread': {
       const box = $app.querySelector('#planbox'), text = box ? box.value : '';
       if (!text.trim()) { box?.focus(); return; }
@@ -2434,7 +2434,7 @@ $app.addEventListener('click', (e) => {
       return soft();
     }
     case 'lodone': { const p = { ...findRow('pantry_items', id) }; removeRow('pantry_items', id); offerUndo(t.dataset.v === 'ate' ? `Ate the ${p.name.toLowerCase()}` : `Tossed the ${p.name.toLowerCase()}`, () => restoreRow('pantry_items', p)); return soft(); }
-    case 'sayall': ui.sheet = { type: 'sayall' }; render({ soft: true, keepFocus: '#saybox' }); return;
+    case 'sayall': ui.sheet = { type: 'sayall' }; return soft();
     case 'sayread': {
       const box = $app.querySelector('#saybox'), text = box ? box.value : '';
       ui.sayText = text;
