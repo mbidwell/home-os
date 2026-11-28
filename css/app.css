@@ -603,3 +603,5 @@ body::before { content: ""; position: fixed; left: 0; right: 0; top: 0; height: 
 .scrim, .bs { position: fixed; }
 #app.scr-signin { overflow: hidden; }
 #app > .dockwrap { background: var(--bg); }
+/* One clean card: the layered "more cards behind" look suggested swiping that isn't there. */
+.stack::before, .stack::after { display: none; }
