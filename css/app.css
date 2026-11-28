@@ -67,7 +67,7 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
 }
 
 /* ---------- header + sync badge ---------- */
-.hd { flex: none; padding: calc(env(safe-area-inset-top) + 28px) 22px 18px; position: relative; z-index: 1; }
+.hd { flex: none; padding: calc(env(safe-area-inset-top) + 36px) 22px 18px; position: relative; z-index: 1; }
 .hd .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; min-height: 36px; }
 .hd .eyebrow { margin: 0; }
 .sync {
