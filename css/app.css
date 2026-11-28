@@ -593,3 +593,13 @@ html[data-vfix] .dockwrap { padding-bottom: 10px; }
 html[data-vfix] .bs { padding-bottom: 18px; }
 html[data-vfix] .cheer, html[data-vfix] .undo { bottom: 96px; }
 html[data-vfix] body.has-undo .cheer { bottom: 164px; }
+
+/* ---------- whole-page scrolling (like native apps): the title scrolls away, only the status-bar strip stays ---------- */
+#app { overflow-y: auto; overflow-x: hidden; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; }
+#app > main { flex: 1 0 auto; min-height: auto; overflow: visible; }
+#app > .dockwrap { position: sticky; bottom: 0; }
+#app > .dockwrap::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 200px; background: var(--bg); } /* covers overscroll bounce below */
+body::before { content: ""; position: fixed; left: 0; right: 0; top: 0; height: env(safe-area-inset-top); background: color-mix(in srgb, var(--bg) 72%, transparent); -webkit-backdrop-filter: saturate(1.6) blur(18px); backdrop-filter: saturate(1.6) blur(18px); z-index: 5; pointer-events: none; } /* frosted, like iOS */
+.scrim, .bs { position: fixed; }
+#app.scr-signin { overflow: hidden; }
+#app > .dockwrap { background: var(--bg); }

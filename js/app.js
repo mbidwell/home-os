@@ -10,7 +10,7 @@ import * as A from './aisles.js';
 import * as R from './routines.js';
 import { parseStock } from './stock.js';
 
-const VERSION = '33';
+const VERSION = '35';
 const T = window.homeosTheme;
 const Q = new URLSearchParams(location.search);
 const PREVIEW = T.isPreview ? Q.get('preview') : null; // local screenshots only
@@ -2075,14 +2075,15 @@ function render({ soft = false, keepFocus = null, fx = null } = {}) {
     ? { sel: `[data-form="${act.form.dataset.form}"] input[name="${act.name}"]`, value: act.value, start: act.selectionStart, end: act.selectionEnd }
     : null;
   if (destroyFx) { destroyFx(); destroyFx = null; }
-  const scroll = r === current ? $app.querySelector('main')?.scrollTop || 0 : 0;
+  const scroll = r === current ? $app.scrollTop : 0; // the whole page scrolls now, title included
   const sScroll = r === current ? $app.querySelector('.bs .scroll')?.scrollTop || 0 : 0;
   $app.className = `scr-${r}${(soft && r === current) || PREVIEW ? ' still' : ''}`;
   $app.innerHTML = VIEWS[r]() + (r === 'signin' ? '' : sheetView());
   if (r === current) {
-    const m = $app.querySelector('main'); if (m) m.scrollTop = scroll;
+    $app.scrollTop = scroll;
     const ss = $app.querySelector('.bs .scroll'); if (ss) ss.scrollTop = sScroll;
   }
+  if (r !== current) $app.scrollTop = 0;
   current = r;
   if (keepFocus) $app.querySelector(keepFocus)?.focus();
   if (typing) {
