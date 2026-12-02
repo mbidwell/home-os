@@ -54,6 +54,12 @@ const SCREENS = [
   ['kids', 'preview=kids'],
   ['events', 'preview=events'],
   ['house', 'preview=house'],
+  // Stress-test days
+  ['stress-calerr', 'preview=home&calerr=1'],
+  ['stress-night-shift', 'preview=home&shift=night&clock=15:00'],
+  ['stress-post-call', 'preview=home&shift=post&clock=10:00'],
+  ['stress-partner-night', 'preview=home&shift=night&partner=1&owner=p&clock=17:30'],
+  ['stress-sunday-reset', 'preview=reset&day=2026-12-06'],
 ];
 const SHEETS = ['addfrom', 'gitem', 'pitem', 'chore', 'task', 'kid', 'activation', 'nap', 'meal', 'recipe', 'ingr', 'ai', 'paste', 'planpaste',
   'routine', 'sayall', 'sayreview', 'fitweek', 'house', 'plan', 'addcal'];

@@ -10,7 +10,7 @@ import * as A from './aisles.js';
 import * as R from './routines.js';
 import { parseStock } from './stock.js';
 
-const VERSION = '42';
+const VERSION = '43';
 const T = window.homeosTheme;
 const Q = new URLSearchParams(location.search);
 const PREVIEW = T.isPreview ? Q.get('preview') : null; // local screenshots only
@@ -181,6 +181,9 @@ if (PREVIEW) {
   if (Q.get('union')) state.rows.day_overrides.push({ date: today, union_day: true });
   if (Q.get('owner')) state.rows.day_settings[0].calendar_owner = Q.get('owner'); // 'me' or 'p' (see it as the partner)
   if (Q.get('cal')) ui.calTab = Q.get('cal');
+  // Stress-test views: tonight's overnight shift, and the day after one.
+  if (Q.get('shift') === 'night') state.rows.calendar_events[0] = ev('s1', { kind: 'shift', shift_type: 'working', site: 'Main ED', title: 'Main ED', starts_at: at(0, 19), ends_at: at(1, 7), start_date: today, end_date: S.addDays(today, 1) });
+  if (Q.get('shift') === 'post') state.rows.calendar_events[0] = ev('s1', { kind: 'shift', shift_type: 'working', site: 'Main ED', title: 'Main ED', starts_at: at(-1, 19), ends_at: at(0, 7), start_date: S.addDays(today, -1), end_date: today });
   if (Q.get('oncall')) state.rows.calendar_events[0] = ev('s1', { kind: 'shift', shift_type: 'on_call', all_day: true, start_date: today, end_date: today });
   if (Q.get('tab')) ui.choreTab = Q.get('tab');
   if (Q.get('howto')) ui.howto = filt.id;
@@ -326,7 +329,7 @@ function offerUndo(label, fn) {
   el.className = 'undo';
   el.setAttribute('role', 'status');
   el.innerHTML = `<span>${esc(label)}</span><button type="button" class="press">Undo</button>`;
-  const close = () => { el.classList.add('out'); document.body.classList.remove('has-undo'); setTimeout(() => el.remove(), 300); };
+  const close = () => { el.classList.add('out'); document.body.classList.remove('has-undo'); setTimeout(() => el.remove(), 170); };
   el.querySelector('button').addEventListener('click', () => { clearTimeout(undoTimer); fn(); close(); document.querySelector('.cheer')?.remove(); render({ soft: true, keepFocus: '__none' }); });
   document.body.appendChild(el);
   document.body.classList.add('has-undo');
@@ -1546,7 +1549,7 @@ function cheer(kind, force = false, text = null) {
   el.addEventListener('click', () => el.remove());
   document.body.appendChild(el);
   clearTimeout(cheerTimer);
-  cheerTimer = setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 400); }, kind === 'allDone' || c.from ? 6000 : 3800);
+  cheerTimer = setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 250); }, kind === 'allDone' || c.from ? 6000 : 3800);
 }
 // After checking something off: everything for today done is the big one; otherwise a small cheer.
 function cheerAfterDone(kind) {
@@ -2147,6 +2150,8 @@ function render({ soft = false, keepFocus = null, fx = null } = {}) {
   }
   // One-shot motion on whatever just changed (jelly on a check, pop on a new row).
   if (fx) for (const [sel, cls] of fx) { const el = sel && $app.querySelector(sel); if (el) el.classList.add(cls); }
+  // A toggle that was just tapped slides its knob across (the screen was redrawn, so CSS can't transition it).
+  if (flipSel) { $app.querySelector(flipSel)?.querySelector('.tg')?.classList.add('flip'); flipSel = null; }
   if (r === 'signin') destroyFx = startParticles($app.querySelector('canvas.fx'));
   const sw = $app.querySelector('.dayswipe');
   if (sw) sw.addEventListener('scroll', () => {
@@ -2678,6 +2683,53 @@ $app.addEventListener('keydown', (e) => {
   if ((e.target.id === 'nm' || e.target.classList.contains('ttl') || e.target.classList.contains('txt')) && e.key === 'Enter') e.target.blur();
   if (e.key === 'Escape' && ui.sheet) { ui.sheet = null; ui.edit = false; render({ soft: true, keepFocus: '__none' }); }
 });
+
+// Remember which toggle was tapped, so the redraw can animate its knob.
+let flipSel = null;
+$app.addEventListener('click', (e) => {
+  const t = e.target.closest('.swr[data-act]');
+  flipSel = t ? ['act', 'id', 'k'].filter((k) => t.dataset[k] != null).map((k) => `[data-${k}="${CSS.escape(t.dataset[k])}"]`).join('') : null;
+}, true);
+
+// Swipe a sheet down to close it. It follows the finger; let go past 110px (or flick) and it slides away, otherwise it settles back.
+let drag = null;
+$app.addEventListener('touchstart', (e) => {
+  const bs = e.target.closest('.bs');
+  if (!bs || e.touches.length > 1 || e.target.closest('input,textarea,select,[contenteditable]')) return;
+  const sc = e.target.closest('.scroll');
+  if (sc && sc.scrollTop > 0) return; // scrolled down: the gesture belongs to the list
+  drag = { bs, sc, y: e.touches[0].clientY, t: performance.now(), dy: 0, on: false };
+}, { passive: true });
+$app.addEventListener('touchmove', (e) => {
+  if (!drag) return;
+  const dy = e.touches[0].clientY - drag.y;
+  if (!drag.on) {
+    if (dy < 0 || (drag.sc && drag.sc.scrollTop > 0)) { drag = null; return; }
+    if (dy < 8) return;
+    drag.on = true; drag.bs.style.animation = 'none'; drag.bs.style.transition = 'none';
+  }
+  drag.dy = dy - 8;
+  drag.bs.style.transform = `translateY(${Math.max(0, drag.dy)}px)`;
+  if (e.cancelable) e.preventDefault();
+}, { passive: false });
+const endDrag = () => {
+  const d = drag; drag = null;
+  if (!d || !d.on) return;
+  const fast = d.dy / Math.max(1, performance.now() - d.t) > 0.6 && d.dy > 30;
+  const close = () => { ui.sheet = null; ui.edit = false; ui.ingrDays = null; render({ soft: true, keepFocus: '__none' }); };
+  if (d.dy > 110 || fast) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return close();
+    d.bs.style.transition = 'transform .18s cubic-bezier(.4,0,1,1)'; d.bs.style.transform = 'translateY(100%)';
+    const scrim = d.bs.previousElementSibling;
+    if (scrim?.classList.contains('scrim')) { scrim.style.transition = 'opacity .18s'; scrim.style.opacity = '0'; }
+    setTimeout(close, 180);
+  } else {
+    d.bs.style.transition = 'transform .2s cubic-bezier(.2,.8,.2,1)'; d.bs.style.transform = '';
+    setTimeout(() => { d.bs.style.transition = ''; }, 220); // hand the keyboard offset its own transition back
+  }
+};
+$app.addEventListener('touchend', endDrag);
+$app.addEventListener('touchcancel', endDrag);
 
 addEventListener('hashchange', () => { ui.sheet = null; ui.edit = false; ui.resetCount = null; render(); });
 addEventListener('online', () => { state.netFail = false; pull(); rt.wake(); });

@@ -262,8 +262,8 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
 .pri:active, .add:active { box-shadow: 0 1px 3px color-mix(in srgb, var(--acc) 30%, transparent); }
 .qa.slim .add { box-shadow: none; }
 /* Jelly bounce on check and status changes. */
-.jelly { animation: jelly .28s cubic-bezier(.3,.7,.4,1.4) both; }
-@keyframes jelly { 0% { transform: scale(1); } 25% { transform: scale(1.22, .82); } 45% { transform: scale(.88, 1.12); } 65% { transform: scale(1.06, .95); } 100% { transform: scale(1); } }
+.jelly { animation: jelly .26s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes jelly { 0% { transform: scale(1); } 35% { transform: scale(1.12, .9); } 70% { transform: scale(.97, 1.03); } 100% { transform: scale(1); } } /* a small squash and stretch, no overshoot: it's on frequent taps */
 .pop { animation: pop .26s cubic-bezier(.3,.7,.4,1.5) both; }
 @keyframes pop { from { transform: scale(.6); opacity: 0; } }
 /* Expand morph: + grows into "+ Add" once there's something to add. */
@@ -283,7 +283,7 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
 .pri.ld.ok::after { width: 12px; height: 22px; border: solid var(--on-acc); border-width: 0 3px 3px 0; border-radius: 0; transform: translateY(-3px) rotate(45deg); animation: pop .26s cubic-bezier(.3,.7,.4,1.5) both; }
 @keyframes spin { to { transform: rotate(1turn); } }
 /* Sync dot pops when a save lands. */
-.sync.just i { animation: dotpop .3s cubic-bezier(.3,.7,.4,1.5); }
+.sync.just i { animation: dotpop .3s cubic-bezier(.2,.8,.2,1); }
 @keyframes dotpop { 30% { transform: scale(1.9); box-shadow: 0 0 0 6px color-mix(in srgb, var(--ok) 25%, transparent); } }
 @media (prefers-reduced-motion: reduce) {
   .rip, .jelly, .pop, .qa .add.ready, .sync.just i, .pri.ld.ok::after { animation: none; }
@@ -502,7 +502,7 @@ a.cal { text-decoration: none; }
 .cheer small { display: block; margin-top: 6px; font: 600 13px var(--f-body); color: var(--hero-ink2); }
 .cheer.big { padding: 22px 20px; }
 .cheer.big p { font-size: 18px; }
-.cheer.out { animation: cheerOut .35s ease both; }
+.cheer.out { animation: cheerOut .24s cubic-bezier(.4,0,1,1) both; }
 @keyframes cheerIn { from { opacity: 0; transform: translateY(18px) scale(.94); } }
 @keyframes cheerOut { to { opacity: 0; transform: translateY(12px) scale(.97); } }
 .confetti { position: absolute; inset: 0; pointer-events: none; }
@@ -530,10 +530,11 @@ a.cal { text-decoration: none; }
 .tiles2 > .card:only-child { grid-column: 1 / -1; }
 
 /* ---------- undo ---------- */
-.undo { position: fixed; left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 108px); z-index: 49; max-width: 480px; margin: 0 auto; display: flex; align-items: center; gap: 12px; background: var(--ink); color: var(--bg); border-radius: 18px; padding: 8px 8px 8px 18px; box-shadow: 0 12px 30px rgba(0,0,0,.28); animation: cheerIn .3s cubic-bezier(.3,.7,.4,1.3) both; }
+.undo { position: fixed; left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 108px); z-index: 49; max-width: 480px; margin: 0 auto; display: flex; align-items: center; gap: 12px; background: var(--ink); color: var(--bg); border-radius: 18px; padding: 8px 8px 8px 18px; box-shadow: 0 12px 30px rgba(0,0,0,.28); animation: undoIn .24s cubic-bezier(.2,.8,.2,1) both; }
 .undo span { flex: 1; min-width: 0; font: 600 14.5px/1.3 var(--f-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .undo button { height: 44px; padding: 0 16px; border-radius: 13px; background: var(--bg); color: var(--ink); font: 800 14px var(--f-body); flex: none; }
-.undo.out { animation: cheerOut .3s ease both; }
+.undo.out { animation: cheerOut .16s cubic-bezier(.4,0,1,1) both; }
+@keyframes undoIn { from { opacity: 0; transform: translateY(14px) scale(.95); } }
 body.has-undo .cheer { bottom: calc(env(safe-area-inset-bottom) + 176px); }
 @media (prefers-reduced-motion: reduce) { .undo, .undo.out { animation: none; } }
 
@@ -627,3 +628,23 @@ body::before { content: ""; position: fixed; left: 0; right: 0; top: 0; height: 
 .sc.uadd { min-height: 44px; }
 .bs .grab { position: relative; }
 .bs .grab::before { content: ""; position: absolute; inset: -20px -60px; } /* the bar stays thin; the target doesn't */
+
+/* ---------- v43: motion and type polish ---------- */
+/* Exits are quicker than entrances; everyday parts land without overshoot (celebrations keep their bounce). */
+/* Toggle knob: slides with a slight stretch in the direction it travels, then settles. */
+.swr[aria-checked="true"] .tg.flip::after { animation: knobOn .22s ease-in-out both; }
+.swr[aria-checked="false"] .tg.flip::after { animation: knobOff .22s ease-in-out both; }
+@keyframes knobOn { from { transform: none; } 50% { transform: translateX(10px) scaleX(1.25); } to { transform: translateX(20px); } }
+@keyframes knobOff { from { transform: translateX(20px); } 50% { transform: translateX(10px) scaleX(1.25); } to { transform: none; } }
+/* Lists cascade in, 50ms a row, capped at 10 rows so long lists don't drag. Only on a fresh screen, never on a tap. */
+.list > .it { animation: rowIn .22s cubic-bezier(.2,.8,.2,1) both; animation-delay: .45s; }
+.list > .it:nth-child(1) { animation-delay: 0s; } .list > .it:nth-child(2) { animation-delay: .05s; } .list > .it:nth-child(3) { animation-delay: .1s; }
+.list > .it:nth-child(4) { animation-delay: .15s; } .list > .it:nth-child(5) { animation-delay: .2s; } .list > .it:nth-child(6) { animation-delay: .25s; }
+.list > .it:nth-child(7) { animation-delay: .3s; } .list > .it:nth-child(8) { animation-delay: .35s; } .list > .it:nth-child(9) { animation-delay: .4s; }
+@keyframes rowIn { from { opacity: 0; transform: translateY(6px); } }
+.still .list > .it { animation: none; }
+/* Numbers that change or line up keep even-width digits. */
+body { font-variant-numeric: tabular-nums; }
+/* Headings break into even lines. */
+h1, h2, h3, .hero b, .card b { text-wrap: balance; }
+@media (prefers-reduced-motion: reduce) { .list > .it, .tg.flip::after { animation: none !important; } }
