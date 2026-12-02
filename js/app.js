@@ -10,7 +10,7 @@ import * as A from './aisles.js';
 import * as R from './routines.js';
 import { parseStock } from './stock.js';
 
-const VERSION = '41';
+const VERSION = '42';
 const T = window.homeosTheme;
 const Q = new URLSearchParams(location.search);
 const PREVIEW = T.isPreview ? Q.get('preview') : null; // local screenshots only
@@ -187,6 +187,11 @@ if (PREVIEW) {
   if (Q.get('edit')) ui.sheet = { type: 'chore', id: filt.id };
   if (Q.get('sheet')) ui.sheet = { type: 'addfrom', tab: Q.get('sheet') };
   if (Q.get('preview') === 'kitchen') state.rows.grocery_items = state.rows.grocery_items.filter((g) => g.name !== 'Eggs');
+  // Screen check (tools/screencheck.mjs): any sheet by type, with &sid= or the first sample row.
+  if (ui.sheet && Q.get('sid')) ui.sheet.id = Q.get('sid');
+  const firstOf = { gitem: 'grocery_items', pitem: 'pantry_items', house: 'house_info', chore: 'tasks', task: 'tasks', kid: 'kid_items', routine: 'routines', recipe: 'recipes' };
+  if (ui.sheet && !ui.sheet.id && firstOf[ui.sheet.type]) ui.sheet.id = state.rows[firstOf[ui.sheet.type]][0]?.id;
+  if (ui.sheet && !ui.sheet.date) ui.sheet.date = today;
 }
 
 /* ---------- helpers ---------- */
@@ -2666,7 +2671,7 @@ $app.addEventListener('pointerdown', (e) => {
   dot.style.cssText = `width:${size}px;height:${size}px;left:${e.clientX - r.left - size / 2}px;top:${e.clientY - r.top - size / 2}px`;
   b.classList.add('rp');
   b.appendChild(dot);
-  setTimeout(() => dot.remove(), 600);
+  setTimeout(() => dot.remove(), 350);
 }, { passive: true });
 
 $app.addEventListener('keydown', (e) => {

@@ -56,7 +56,7 @@ svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-widt
 /* ---------- motion ---------- */
 .press { transition: transform .16s cubic-bezier(.2,.8,.2,1), background-color .2s, box-shadow .2s; cursor: pointer; touch-action: manipulation; }
 .press:active { transform: translateY(1px) scale(.97); }
-.rise { animation: rise .55s cubic-bezier(.2,.8,.2,1) both; }
+.rise { animation: rise .3s cubic-bezier(.2,.8,.2,1) both; }
 .rise.d1 { animation-delay: .06s; } .rise.d2 { animation-delay: .12s; }
 .still .rise { animation: none; }
 @keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
@@ -255,21 +255,21 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
 /* ---------- motion details: press, ripple, jelly, load & success, morph, glow ---------- */
 /* Ripple: a soft wash from the exact tap point (JS adds .rip). */
 .rp { position: relative; overflow: hidden; isolation: isolate; }
-.rip { position: absolute; border-radius: 50%; pointer-events: none; background: currentColor; opacity: .18; transform: scale(0); animation: rip .55s cubic-bezier(.2,.8,.2,1) forwards; z-index: -1; }
+.rip { position: absolute; border-radius: 50%; pointer-events: none; background: currentColor; opacity: .18; transform: scale(0); animation: rip .3s cubic-bezier(.2,.8,.2,1) forwards; z-index: -1; }
 @keyframes rip { to { transform: scale(1); opacity: 0; } }
 /* Press down: raised buttons sink and lose their lift. */
-.pri, .add { transition: transform .16s cubic-bezier(.2,.8,.2,1), box-shadow .16s, width .32s cubic-bezier(.2,.8,.2,1), border-radius .32s, background-color .2s; box-shadow: 0 6px 14px color-mix(in srgb, var(--acc) 28%, transparent); }
+.pri, .add { transition: transform .16s cubic-bezier(.2,.8,.2,1), box-shadow .16s, width .28s cubic-bezier(.2,.8,.2,1), border-radius .28s, background-color .2s; box-shadow: 0 6px 14px color-mix(in srgb, var(--acc) 28%, transparent); }
 .pri:active, .add:active { box-shadow: 0 1px 3px color-mix(in srgb, var(--acc) 30%, transparent); }
 .qa.slim .add { box-shadow: none; }
 /* Jelly bounce on check and status changes. */
-.jelly { animation: jelly .5s cubic-bezier(.3,.7,.4,1.4) both; }
+.jelly { animation: jelly .28s cubic-bezier(.3,.7,.4,1.4) both; }
 @keyframes jelly { 0% { transform: scale(1); } 25% { transform: scale(1.22, .82); } 45% { transform: scale(.88, 1.12); } 65% { transform: scale(1.06, .95); } 100% { transform: scale(1); } }
-.pop { animation: pop .38s cubic-bezier(.3,.7,.4,1.5) both; }
+.pop { animation: pop .26s cubic-bezier(.3,.7,.4,1.5) both; }
 @keyframes pop { from { transform: scale(.6); opacity: 0; } }
 /* Expand morph: + grows into "+ Add" once there's something to add. */
 .qa .add { width: 56px; gap: 0; font: 700 15px var(--f-body); white-space: nowrap; display: flex; align-items: center; justify-content: center; }
 /* The hidden label takes no space, so the + sits dead center until it morphs. */
-.qa .add span { max-width: 0; margin-left: 0; opacity: 0; overflow: hidden; transition: max-width .32s cubic-bezier(.2,.8,.2,1), margin-left .32s, opacity .2s; }
+.qa .add span { max-width: 0; margin-left: 0; opacity: 0; overflow: hidden; transition: max-width .28s cubic-bezier(.2,.8,.2,1), margin-left .28s, opacity .2s; }
 .qa .add.ready { width: 96px; }
 .qa .add.ready span { max-width: 40px; margin-left: 6px; opacity: 1; }
 .add svg.i { width: 24px; height: 24px; stroke-width: 2.8; }
@@ -277,13 +277,13 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
 .qa .add.ready { animation: glow 1.8s ease-in-out infinite; }
 @keyframes glow { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--acc) 45%, transparent), 0 6px 14px color-mix(in srgb, var(--acc) 28%, transparent); } 50% { box-shadow: 0 0 0 9px color-mix(in srgb, var(--acc) 0%, transparent), 0 6px 14px color-mix(in srgb, var(--acc) 28%, transparent); } }
 /* Load & success: a pill shrinks to a spinner, then becomes a check. */
-.pri.ld { width: 56px; margin-left: auto; margin-right: auto; border-radius: 28px; color: transparent; pointer-events: none; transition: width .32s cubic-bezier(.2,.8,.2,1), border-radius .32s, color .1s; position: relative; }
+.pri.ld { width: 56px; margin-left: auto; margin-right: auto; border-radius: 28px; color: transparent; pointer-events: none; transition: width .28s cubic-bezier(.2,.8,.2,1), border-radius .28s, color .1s; position: relative; }
 .pri.ld svg { opacity: 0; }
 .pri.ld::after { content: ""; position: absolute; inset: 0; margin: auto; width: 22px; height: 22px; border-radius: 50%; border: 2.5px solid var(--on-acc); border-right-color: transparent; animation: spin .7s linear infinite; }
-.pri.ld.ok::after { width: 12px; height: 22px; border: solid var(--on-acc); border-width: 0 3px 3px 0; border-radius: 0; transform: translateY(-3px) rotate(45deg); animation: pop .32s cubic-bezier(.3,.7,.4,1.5) both; }
+.pri.ld.ok::after { width: 12px; height: 22px; border: solid var(--on-acc); border-width: 0 3px 3px 0; border-radius: 0; transform: translateY(-3px) rotate(45deg); animation: pop .26s cubic-bezier(.3,.7,.4,1.5) both; }
 @keyframes spin { to { transform: rotate(1turn); } }
 /* Sync dot pops when a save lands. */
-.sync.just i { animation: dotpop .6s cubic-bezier(.3,.7,.4,1.5); }
+.sync.just i { animation: dotpop .3s cubic-bezier(.3,.7,.4,1.5); }
 @keyframes dotpop { 30% { transform: scale(1.9); box-shadow: 0 0 0 6px color-mix(in srgb, var(--ok) 25%, transparent); } }
 @media (prefers-reduced-motion: reduce) {
   .rip, .jelly, .pop, .qa .add.ready, .sync.just i, .pri.ld.ok::after { animation: none; }
@@ -480,7 +480,7 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
 .swap .two { margin-top: 8px; }
 .favs, .wants { padding: 2px 0 12px; }
 .favs .pick { display: inline-flex; align-items: center; }
-.wants .pick { height: 38px; font-size: 13px; }
+.wants .pick { height: 44px; font-size: 13px; }
 .wants .pick.on { background: var(--ink); border-color: var(--ink); color: var(--bg); }
 .sc.union { background: color-mix(in srgb, var(--ink) 18%, var(--s2)); color: var(--ink); }
 .sc.uadd { background: transparent; border: 1.5px dashed var(--line); color: var(--ink2); min-height: 30px; display: inline-flex; align-items: center; }
@@ -540,7 +540,7 @@ body.has-undo .cheer { bottom: calc(env(safe-area-inset-bottom) + 176px); }
 /* ---------- ratings, leftovers, routines, store mode ---------- */
 .card.rate { align-items: flex-start; }
 .rbtns { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
-.rbtns .mini { height: 38px; }
+.rbtns .mini { height: 44px; }
 .heads > .card .mini + .mini { margin-left: -6px; width: auto; padding: 0 12px; display: inline-flex; }
 .nm .age { display: block; font: 600 12.5px var(--f-body); color: var(--ink2); }
 .nm .age.old { color: var(--ink); }
@@ -582,7 +582,7 @@ svg.i.flip { transform: scaleX(-1); }
 .dcard .dlist li + li { margin-top: 2px; }
 .todo-prog { display: flex; align-items: center; gap: 10px; margin: 0 4px 10px; }
 .todo-prog .trk { flex: 1; height: 8px; border-radius: 99px; background: var(--s2); overflow: hidden; }
-.todo-prog .trk b { display: block; height: 100%; border-radius: 99px; background: var(--acc); transition: width .5s cubic-bezier(.2,.8,.2,1); }
+.todo-prog .trk b { display: block; height: 100%; border-radius: 99px; background: var(--acc); transition: width .3s cubic-bezier(.2,.8,.2,1); }
 .todo-prog span { font: 700 13px var(--f-body); color: var(--ink2); white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { .todo-prog .trk b { transition: none; } }
 /* A softer shadow that fits inside the swipe area, so it isn't cut into a band. */
@@ -615,3 +615,15 @@ body::before { content: ""; position: fixed; left: 0; right: 0; top: 0; height: 
 .gear .pick { display: inline-flex; align-items: center; gap: 4px; }
 .gear .pick svg.i { width: 15px; height: 15px; }
 .howto a.hlink2 { color: var(--ink); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+
+/* Thumb-sized targets: every tap target is at least 44px (checked by tools/screencheck.mjs). */
+.tag, .clear, .pick, .fchip, .seg.sm > *, .months button, .mini, .cal, .hero .later { height: 44px; }
+.mini + .mini { width: 44px; }
+.send { height: 44px; margin-top: 0; }
+.nmb { min-height: 44px; min-width: 44px; }
+.lnk { min-width: 44px; }
+.src { min-height: 44px; }
+.hd .back { min-height: 44px; }
+.sc.uadd { min-height: 44px; }
+.bs .grab { position: relative; }
+.bs .grab::before { content: ""; position: absolute; inset: -20px -60px; } /* the bar stays thin; the target doesn't */

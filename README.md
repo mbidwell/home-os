@@ -43,3 +43,5 @@ python3 -m http.server 8765
 ```
 
 Then open `http://localhost:8765/home-os/`. On localhost only, `?preview=signin|home|settings&theme=night|blush|roast&clock=22:40` renders screens with sample data and no network, for screenshots. `tools/shots.sh` takes all of them.
+
+Before every push, run `node tools/screencheck.mjs` (add `--shots` to save every screen to `review/check/`). It opens every screen and sheet in all four themes and fails on script errors, blank screens, tap targets under 44px, and animations over 300ms.
