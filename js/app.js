@@ -10,7 +10,7 @@ import * as A from './aisles.js';
 import * as R from './routines.js';
 import { parseStock } from './stock.js';
 
-const VERSION = '43';
+const VERSION = '44';
 const T = window.homeosTheme;
 const Q = new URLSearchParams(location.search);
 const PREVIEW = T.isPreview ? Q.get('preview') : null; // local screenshots only
@@ -2347,11 +2347,15 @@ $app.addEventListener('click', (e) => {
       return;
     }
     case 'ritem': ui.sheet = { type: 'recipe', id }; return soft();
-    case 'rdel': if (!confirm('Delete this recipe? Planned meals keep their name.')) return; {
+    case 'rdel': {
       const r = findRow('recipes', id);
+      if (!r) return;
+      const keep = { ...r }, used = live('meal_plan').filter((m) => m.recipe_id === id).map((m) => ({ ...m }));
       // Meals that used it keep the title as text, so the plan still reads right.
-      if (r) live('meal_plan').filter((m) => m.recipe_id === id).forEach((m) => saveKeyed('meal_plan', m.slot, { date: m.date, meal: m.meal, recipe_id: null, text: r.title }));
-      removeRow('recipes', id); ui.sheet = null; return soft();
+      used.forEach((m) => saveKeyed('meal_plan', m.slot, { date: m.date, meal: m.meal, recipe_id: null, text: r.title }));
+      removeRow('recipes', id);
+      offerUndo(`Deleted ${r.title}`, () => { restoreRow('recipes', keep); used.forEach((m) => saveKeyed('meal_plan', m.slot, { date: m.date, meal: m.meal, recipe_id: id, text: m.text })); });
+      ui.sheet = null; return soft();
     }
     case 'iopen': ui.ingr = {}; ui.ingrDays = null; ui.sheet = { type: 'ingr' }; return soft();
     case 'shopsoon': ui.ingr = {}; ui.ingrDays = soonDays(); ui.sheet = { type: 'ingr' }; return soft();
@@ -2391,7 +2395,7 @@ $app.addEventListener('click', (e) => {
     case 'gear': { const v = t.dataset.v, g = gear(); saveKeyed('day_settings', 1, { appliances: g.includes(v) ? g.filter((x) => x !== v) : [...g, v] }); return soft([[`[data-act="gear"][data-v="${v}"]`, 'jelly']]); }
     case 'wkclear': {
       const ms = clearable();
-      if (!ms.length || !confirm(`Clear ${plural(ms.length, 'planned meal')} for ${weekRange(weekDays())}? Recipes stay saved.`)) return;
+      if (!ms.length) return;
       const was = ms.map((m) => ({ ...m }));
       ms.forEach((m) => setMeal(m.slot, {}));
       offerUndo(`Cleared ${plural(was.length, 'meal')}`, () => was.forEach((m) => setMeal(m.slot, { recipe_id: m.recipe_id, text: m.text })));
@@ -2476,7 +2480,7 @@ $app.addEventListener('click', (e) => {
       const on = !c.active;
       updateRow('tasks', id, on && !c.due_date ? { active: on, due_date: S.initialDue(c, todayStr()) } : { active: on }); return soft();
     }
-    case 'cdel': if (!confirm('Delete this chore? Its history is kept.')) return; removeRow('tasks', id); ui.sheet = null; return soft();
+    case 'cdel': { const c = { ...findRow('tasks', id) }; removeRow('tasks', id); offerUndo(`Deleted ${c.title}`, () => restoreRow('tasks', c)); ui.sheet = null; return soft(); }
     // tasks
     case 'tcat': ui.taskCat = t.dataset.v; return soft();
     case 'tnewcat': {
