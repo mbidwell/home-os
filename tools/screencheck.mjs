@@ -62,7 +62,7 @@ const SCREENS = [
   ['stress-sunday-reset', 'preview=reset&day=2026-12-06'],
 ];
 const SHEETS = ['addfrom', 'gitem', 'pitem', 'chore', 'task', 'kid', 'activation', 'nap', 'meal', 'recipe', 'ingr', 'ai', 'paste', 'planpaste',
-  'routine', 'sayall', 'sayreview', 'fitweek', 'house', 'plan', 'addcal'];
+  'routine', 'sayall', 'sayreview', 'fitweek', 'house', 'plan', 'addcal', 'staple', 'dump', 'dumpk', 'dumpreview'];
 const CASES = [
   ...SCREENS.map(([n, q]) => [n, q]),
   ...SHEETS.map((s) => [`sheet:${s}`, `preview=home&msheet=${s}${s === 'addfrom' ? '&sheet=staples' : ''}${s === 'house' ? '' : ''}`]),

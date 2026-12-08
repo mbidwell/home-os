@@ -9,8 +9,9 @@ import * as C from './cheer.js';
 import * as A from './aisles.js';
 import * as R from './routines.js';
 import { parseStock } from './stock.js';
+import { splitDump, ideaOf } from './dump.js';
 
-const VERSION = '44';
+const VERSION = '45';
 const T = window.homeosTheme;
 const Q = new URLSearchParams(location.search);
 const PREVIEW = T.isPreview ? Q.get('preview') : null; // local screenshots only
@@ -148,7 +149,8 @@ if (PREVIEW) {
       { favorite: true, quick: true, kid_friendly: true, method: 'stove', source_url: 'https://example.com/chicken-tacos', steps: 'Season the chicken and sear 6 minutes a side.\nRest, then slice thin.\nWarm the tortillas; top with chicken, cheese, onion, and lime.', notes: 'Kids like it without onion.' }),
     rc('r2', 'Sheet pan salmon', '4 salmon fillets\n1 lb green beans\n2 tbsp olive oil\n1 lemon\nSalt', { quick: true, favorite: true, method: 'sheet_pan' }),
     rc('r3', 'Slow cooker chili', '1 lb ground beef\n1 (15 oz) can black beans\n1 (15 oz) can kidney beans\n1 can crushed tomatoes\n1 onion\n2 tbsp chili powder\nShredded cheese', { method: 'slow_cooker' }),
-    rc('r4', 'Pasta with peas', '1 lb pasta\n2 cups frozen peas\n2 tbsp butter\nParmesan')
+    rc('r4', 'Pasta with peas', '1 lb pasta\n2 cups frozen peas\n2 tbsp butter\nParmesan'),
+    rc('r5', 'Lemon orzo soup', null), rc('r6', 'Recipe from example.com', null, { source_url: 'https://www.example.com/reel/abc/' })
   ];
   const wk0 = M.weekStart(today), mp = (d, meal, o) => ({ slot: M.slotOf(S.addDays(wk0, d), meal), date: S.addDays(wk0, d), meal, recipe_id: null, text: null, ...o });
   state.rows.meal_plan = [mp(0, 'dinner', { recipe_id: 'r1' }), mp(1, 'dinner', { text: 'Leftovers' }), mp(2, 'dinner', { recipe_id: 'r2' }), mp(4, 'dinner', { text: 'Pizza night' }), mp(5, 'dinner', { recipe_id: 'r3' })];
@@ -169,6 +171,9 @@ if (PREVIEW) {
   if (Q.get('msheet') === 'ingrsoon') { ui.ingrDays = [0, 1, 2].map((i) => S.addDays(today, i)); ui.sheet = { type: 'ingr' }; }
   else if (Q.get('msheet') === 'kid') ui.sheet = { type: 'kid', id: 'k1' };
   else if (Q.get('msheet') === 'addcal') ui.sheet = { type: 'addcal', id: 'k1' };
+  else if (Q.get('msheet') === 'dumpk') ui.sheet = { type: 'dump', k: 'kitchen' };
+  else if (Q.get('msheet') === 'dumpreview') { ui.dump = splitDump('Lemon pasta from Sarah. Sheet pan gnocchi\nhttps://www.example.com/reel/abc/').map((l) => ({ ...ideaOf(l), on: true })); ui.dump[1].on = false; ui.dump[1].dup = true; ui.sheet = { type: 'dumpreview', k: 'kitchen' }; }
+  else if (Q.get('msheet') === 'staple') ui.sheet = { type: 'staple', tab: 'staples' };
   else if (Q.get('msheet')) ui.sheet = Q.get('msheet') === 'recipe' ? { type: 'recipe', id: 'r1' } : Q.get('msheet') === 'meal' ? { type: 'meal', slot: M.slotOf(S.addDays(today, 1)) } : { type: Q.get('msheet') };
   state.rows.routines = [{ id: 'w1', title: 'Music class', who: 'kids', weekdays: [1, 3, 5], start_time: '09:00', end_time: '13:00', breaks: [] }, { id: 'w2', title: 'Study group', who: 'p', weekdays: [3], start_time: '09:00', end_time: '12:00', breaks: [{ from: S.addDays(today, 20), to: S.addDays(today, 40), label: 'Winter break' }] }];
   if (Q.get('msheet') === 'routine') ui.sheet = { type: 'routine', id: 'w2' };
@@ -192,7 +197,7 @@ if (PREVIEW) {
   if (Q.get('preview') === 'kitchen') state.rows.grocery_items = state.rows.grocery_items.filter((g) => g.name !== 'Eggs');
   // Screen check (tools/screencheck.mjs): any sheet by type, with &sid= or the first sample row.
   if (ui.sheet && Q.get('sid')) ui.sheet.id = Q.get('sid');
-  const firstOf = { gitem: 'grocery_items', pitem: 'pantry_items', house: 'house_info', chore: 'tasks', task: 'tasks', kid: 'kid_items', routine: 'routines', recipe: 'recipes' };
+  const firstOf = { gitem: 'grocery_items', pitem: 'pantry_items', house: 'house_info', chore: 'tasks', task: 'tasks', kid: 'kid_items', routine: 'routines', recipe: 'recipes', staple: 'staples' };
   if (ui.sheet && !ui.sheet.id && firstOf[ui.sheet.type]) ui.sheet.id = state.rows[firstOf[ui.sheet.type]][0]?.id;
   if (ui.sheet && !ui.sheet.date) ui.sheet.date = today;
 }
@@ -799,7 +804,11 @@ function mealsView() {
 const star = (r) => `<button class="flag fav press${r.favorite ? ' on' : ''}" data-act="rfav" data-id="${r.id}" aria-pressed="${!!r.favorite}" aria-label="${r.favorite ? 'Unstar' : 'Star'} ${esc(r.title)}">${ic('star')}</button>`;
 function recipesView() {
   const rs = recipes();
-  const row = (r) => { const n = ingCount(r); return `<div class="it"><button class="nm" data-act="ritem" data-id="${r.id}">${esc(r.title)}<small>${[tagLine(r), n ? plural(n, 'ingredient') : 'No ingredients yet', hadLine(r)].filter(Boolean).join(' · ')}</small></button>${star(r)}</div>`; };
+  // An idea is a recipe with just a name (and maybe a link): no ingredients or steps yet.
+  const isIdea = (r) => !ingCount(r) && !String(r.steps || '').trim();
+  const ideas = rs.filter(isIdea), full = rs.filter((r) => !isIdea(r));
+  const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+  const row = (r) => { const n = ingCount(r); return `<div class="it"><button class="nm" data-act="ritem" data-id="${r.id}">${esc(r.title)}<small>${[tagLine(r), n ? plural(n, 'ingredient') : isIdea(r) ? (r.source_url ? `Idea · ${esc(host(r.source_url))}` : 'Idea, no recipe yet') : 'No ingredients yet', isIdea(r) ? '' : hadLine(r)].filter(Boolean).join(' · ')}</small></button>${star(r)}</div>`; };
   return `${header(rs.length ? plural(rs.length, 'recipe') : 'Recipe box', 'Recipes')}
   <main>
     ${kseg()}
@@ -807,7 +816,10 @@ function recipesView() {
       <input class="fld" name="name" type="text" placeholder="Add a recipe" maxlength="120" enterkeyhint="done" aria-label="Recipe name">
       <button class="add press" type="submit" aria-label="Add">${ic('plus')}</button></div></form>
     <button class="more press rise d1" data-act="pasteopen">${ic('copy')}Paste a whole recipe</button>
-    ${rs.length ? `<div class="list rise d1">${rs.map(row).join('')}</div>` : '<p class="empty">No recipes yet. Add one by name, or paste a whole recipe and it gets split into ingredients and steps.</p>'}
+    <button class="more press rise d1" data-act="dumpopen" data-k="kitchen">${ic('mic')}Brain dump recipe ideas</button>
+    ${ideas.length ? `${sec('Ideas', ideas.length)}<div class="list rise d1">${ideas.map(row).join('')}</div>` : ''}
+    ${full.length ? `${ideas.length ? sec('Recipes', full.length) : ''}<div class="list rise d1">${full.map(row).join('')}</div>` : ''}
+    ${rs.length ? '' : '<p class="empty">No recipes yet. Add one by name, paste a whole recipe, or brain dump ideas and fill them in later.</p>'}
   </main>
   ${dock('kitchen')}`;
 }
@@ -1199,6 +1211,7 @@ function tasksView(tabs) {
       <button class="add press" type="submit" aria-label="Add">${ic('plus')}<span>Add</span></button></div>
       <div class="chips">${lists.map((l) => `<button type="button" class="chip press${l === cat ? ' on' : ''}" data-act="tcat" data-v="${esc(l)}" aria-pressed="${l === cat}">${esc(l)}</button>`).join('')}<button type="button" class="chip press" data-act="tnewcat">${ic('plus')}List</button></div>
     </form>
+    <button class="more press rise d1" data-act="dumpopen" data-k="todo">${ic('mic')}Brain dump</button>
     ${!open.length ? `<p class="empty">Nothing open. Add things as they come up; flag the ones that matter most.</p>` : ''}
     ${byList.map(([l, xs]) => `${sec(esc(l), xs.length)}<div class="list">${xs.map(row).join('')}</div>`).join('')}
     ${done.length ? (ui.showDone ? `${sec('Done', done.length)}<div class="list">${done.map(row).join('')}</div>` : `<button class="more press" data-act="tshowdone">Show ${plural(done.length, 'done task')}</button>`) : ''}
@@ -1886,13 +1899,16 @@ function sheetView() {
   else if (s.type === 'planpaste') body = planPasteSheet();
   else if (s.type === 'routine') body = routineSheet(findRow('routines', s.id));
   else if (s.type === 'sayall') body = sayAllSheet();
+  else if (s.type === 'staple') body = stapleSheet(findRow('staples', s.id));
+  else if (s.type === 'dump') body = dumpSheet();
+  else if (s.type === 'dumpreview') body = dumpReviewSheet();
   else if (s.type === 'fitweek') body = fitWeekSheet();
   else if (s.type === 'house') body = houseSheet(findRow('house_info', s.id));
   else if (s.type === 'sayreview') body = sayReviewSheet();
   else if (s.type === 'plan') body = planSheet();
   else if (s.type === 'addcal') { const k = findRow('kid_items', s.id); body = k && k.starts_at ? `<h2>${esc(k.title)}</h2><div class="list opts"><a class="opt press" target="_blank" rel="noopener" href="${gcalLink(k)}">Google Calendar${ic('chev')}</a><button class="opt press" data-act="ics" data-id="${k.id}">Apple Calendar, with a 1 hour alert${ic('chev')}</button></div><p class="hint">To skip this step, pick your calendar in Settings.</p>` : ''; }
   if (!body) { ui.sheet = null; return ''; }
-  return `<div class="scrim" data-act="close"></div><div class="bs${['addfrom', 'chore', 'meal', 'recipe', 'ingr', 'ai', 'paste', 'planpaste', 'plan', 'routine', 'sayall', 'sayreview', 'fitweek'].includes(s.type) ? '' : ' short'}" role="dialog" aria-modal="true">
+  return `<div class="scrim" data-act="close"></div><div class="bs${['addfrom', 'chore', 'meal', 'recipe', 'ingr', 'ai', 'paste', 'planpaste', 'plan', 'routine', 'sayall', 'sayreview', 'fitweek', 'dump', 'dumpreview'].includes(s.type) ? '' : ' short'}" role="dialog" aria-modal="true">
     <div class="grab" data-act="close"></div>${body}</div>`;
 }
 
@@ -1906,33 +1922,76 @@ function addFromSheet(tab) {
     const right = ui.edit
       ? `<button class="plus press" data-act="delstaple" data-id="${x.id}" aria-label="Remove ${esc(x.name)}">${ic('x')}</button>`
       : on ? `<span class="onlist" data-sid="${x.id}">${ic('check')}On list</span>` : `<button class="plus press" data-act="addstaple" data-id="${x.id}" aria-label="Add ${esc(x.name)}">${ic('plus')}</button>`;
-    return `<div class="it"><span class="nm">${esc(x.name)}</span>${right}</div>`;
+    return `<div class="it">${ui.edit ? `<span class="nm">${esc(x.name)}</span>` : `<button class="nm" data-act="sitem" data-id="${x.id}">${esc(x.name)}</button>`}${right}</div>`;
   };
   const choices = tab === 'costco' ? COSTCO_GROUPS : [...STORES.map((x) => x[1]), 'Any store'];
   const pick = ui.newGroup && choices.includes(ui.newGroup) ? ui.newGroup : choices[0];
-  const addForm = ui.edit ? `<form class="newst" data-form="sadd" autocomplete="off">
+  const addForm = `<form class="newst" data-form="sadd" autocomplete="off">
       <div class="row"><input class="fld2" name="name" type="text" placeholder="${tab === 'costco' ? 'Add to the Costco list' : 'Add a staple'}" maxlength="80" enterkeyhint="done">
       <button class="add press" type="submit" aria-label="Add">${ic('plus')}</button></div>
       <div class="picks">${choices.map((c) => `<button type="button" class="pick${c === pick ? ' on' : ''}" data-act="newgroup" data-g="${esc(c)}">${esc(c)}</button>`).join('')}</div>
-    </form>` : '';
+    </form>`;
   const empty = !list.length ? `<p class="empty">${tab === 'costco'
-    ? 'No Costco list yet. Import it from Settings, or tap Edit to add items.'
-    : 'No staples yet. Tap Edit to add the things you buy every time.'}</p>` : '';
+    ? 'No Costco list yet. Add items above, or import it from Settings.'
+    : 'No staples yet. Add the things you buy every time, and pick where you get them.'}</p>` : '';
   return `<h2>${ui.edit ? 'Edit list' : 'Add from'}<button class="lnk" data-act="edit">${ui.edit ? 'Done' : 'Edit'}</button></h2>
     <div class="seg"><button class="${tab === 'staples' ? 'on' : ''}" data-act="addfrom" data-tab="staples">Staples</button><button class="${tab === 'costco' ? 'on' : ''}" data-act="addfrom" data-tab="costco">Buy at Costco</button></div>
     <div class="scroll">${addForm}${empty}${groups.filter(([, items]) => items.length).map(([label, items]) => `${sec(esc(label))}<div class="list">${items.map(row).join('')}</div>`).join('')}</div>`;
 }
 
+// The Staples-list entry for an item (by name), if it has one.
+const stapleOf = (name) => live('staples').find((x) => (x.list || 'staples') === 'staples' && norm(x.name) === norm(name));
 function groceryItemSheet(g) {
   if (!g || g.deleted_at) return '';
   const opt = (k, label) => `<button class="opt press${(g.store || null) === k ? ' on' : ''}" data-act="gstore" data-id="${g.id}" data-store="${k || ''}">${label}${(g.store || null) === k ? ic('check') : ''}</button>`;
-  return `<h2>${esc(g.name)}</h2>
+  const st = stapleOf(g.name);
+  return `<h2>${esc(g.name)}<button class="lnk" data-act="close">Done</button></h2>
+    <div class="list opts"><button class="frow swr" role="switch" aria-checked="${!!st}" data-act="gstaple" data-id="${g.id}">${g.store ? `${storeName(g.store)} staple` : 'Staple'}<span class="tg" aria-hidden="true"></span></button></div>
+    <p class="hint" style="margin:-6px 4px 14px">${st ? `On your Staples list${st.store ? ` for ${storeName(st.store)}` : ''}, ready to add again with one tap.` : 'Turn on to keep it on your Staples list, under the store you pick.'}</p>
     <p class="gt">Store</p>
     <div class="list opts">${STORES.map(([k, l]) => opt(k, l)).join('')}${opt(null, 'No store yet')}</div>
     <button class="ghost press" data-act="gdel" data-id="${g.id}">Remove from list</button>`;
 }
 
 /* "Say it all": dictate the whole kitchen, review, then save. */
+// One staple: which store it's from (or which group, on the Costco list), or remove it.
+function stapleSheet(x) {
+  if (!x || x.deleted_at) return '';
+  const costco = x.list === 'costco';
+  const cur = costco ? (COSTCO_GROUPS.includes(x.category) ? x.category : 'Other') : x.store || null;
+  const opts = costco ? COSTCO_GROUPS.map((c) => [c, c]) : [...STORES, [null, 'Any store']];
+  return `<h2>${esc(x.name)}<button class="lnk" data-act="sback">Done</button></h2>
+    <p class="gt">${costco ? 'Group' : 'Get it at'}</p>
+    <div class="list opts">${opts.map(([k, l]) => `<button class="opt press${cur === k ? ' on' : ''}" data-act="sset" data-id="${x.id}" data-v="${k || ''}">${l}${cur === k ? ic('check') : ''}</button>`).join('')}</div>
+    <button class="ghost press" data-act="sdel" data-id="${x.id}">Remove from ${costco ? 'the Costco list' : 'Staples'}</button>`;
+}
+
+/* ---------- brain dump: type or dictate everything, each line or sentence becomes its own item ---------- */
+function dumpSheet() {
+  const k = ui.sheet?.k === 'kitchen' ? 'kitchen' : 'todo';
+  const lists = taskLists(), cat = lists.includes(ui.dumpCat) ? ui.dumpCat : (lists.includes(ui.taskCat) ? ui.taskCat : lists[0]);
+  return `<h2>Brain dump<button class="lnk" data-act="close">Cancel</button></h2>
+    <p class="hint" style="margin-top:0">${k === 'kitchen'
+      ? 'Recipe names, ideas, links from Instagram or anywhere. Type or tap the 🎤. Each line becomes a recipe idea; add the real recipe later, or never.'
+      : 'Type or tap the 🎤 and say everything on your mind. Each line or sentence becomes its own to-do.'}</p>
+    ${k === 'todo' ? `<div class="picks" style="padding:0 0 10px">${lists.map((l) => `<button type="button" class="pick press${l === cat ? ' on' : ''}" data-act="dumpcat" data-v="${esc(l)}">${esc(l)}</button>`).join('')}</div>` : ''}
+    <div class="scroll"><textarea class="ta" id="dumpbox" rows="9" placeholder="${k === 'kitchen' ? 'Lemon pasta from Sarah…' : 'Call the dentist…'}" autocapitalize="sentences">${esc(ui.dumpText || '')}</textarea></div>
+    <div class="foot2"><button class="pri press" data-act="dumpread">${ic('arr')}Review</button></div>`;
+}
+function dumpReviewSheet() {
+  const xs = ui.dump || [], k = ui.sheet?.k === 'kitchen' ? 'kitchen' : 'todo';
+  if (!xs.length) return '';
+  const n = xs.filter((x) => x.on).length;
+  const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return 'link'; } };
+  const sub = (x) => k === 'kitchen' ? [x.url ? `Link: ${host(x.url)}` : '', x.dup ? 'Already saved' : ''].filter(Boolean).join(' · ') : esc(ui.dumpCat || '');
+  const row = (x, i) => `<div class="it ing" data-act="dumptog" data-i="${i}" role="checkbox" aria-checked="${x.on}"><span class="cb${x.on ? ' on' : ''}">${x.on ? ic('check') : ''}</span><span class="nm">${esc(x.title)}${sub(x) ? `<small>${sub(x)}</small>` : ''}</span></div>`;
+  const word = k === 'kitchen' ? 'idea' : 'to-do';
+  return `<h2>Check the list<button class="lnk" data-act="dumpback">Edit</button></h2>
+    <p class="hint" style="margin-top:0">Uncheck anything that isn't right. You can change names after.</p>
+    <div class="scroll"><div class="list">${xs.map(row).join('')}</div></div>
+    <div class="foot2"><button class="pri press" data-act="dumpsave"${n ? '' : ' disabled'}>${ic('check')}${n ? `Add ${plural(n, word)}` : 'Nothing checked'}</button></div>`;
+}
+
 function sayAllSheet() {
   return `<h2>Say it all<button class="lnk" data-act="close">Cancel</button></h2>
     <p class="hint" style="margin-top:0">Tap the 🎤 on your keyboard and talk through the house. Name each place, and say “low” or “out of” where it fits.</p>
@@ -2296,7 +2355,16 @@ $app.addEventListener('click', (e) => {
       const g = findRow('grocery_items', id), store = t.dataset.store || null;
       updateRow('grocery_items', id, { store });
       if (g && store) { state.storeMemory[norm(g.name)] = store; ls.set(K.stores, state.storeMemory); } // next time it goes straight there
+      const st = g && stapleOf(g.name);
+      if (st && st.store !== store) updateRow('staples', st.id, { store }); // its staple moves with it
       ui.sheet = null; return soft();
+    }
+    case 'gstaple': {
+      const g = findRow('grocery_items', id); if (!g) return;
+      const st = stapleOf(g.name);
+      if (st) removeRow('staples', st.id);
+      else insertRow('staples', { list: 'staples', name: g.name.slice(0, 80), store: g.store || null, category: null, sort: 1000 });
+      return soft();
     }
     case 'gdel': { const g = { ...findRow('grocery_items', id) }; removeRow('grocery_items', id); offerUndo(`Removed ${g.name}`, () => restoreRow('grocery_items', g)); ui.sheet = null; return soft(); }
     // add-from sheet
@@ -2305,6 +2373,41 @@ $app.addEventListener('click', (e) => {
     case 'newgroup': ui.newGroup = t.dataset.g; return soft();
     case 'addstaple': { const x = findRow('staples', id); if (x) addGrocery(x.name, { store: x.store || (x.list === 'costco' ? 'costco' : null) }); return soft([[`[data-sid="${id}"]`, 'pop']]); }
     case 'delstaple': removeRow('staples', id); return soft();
+    case 'sitem': ui.sheet = { type: 'staple', id, tab: ui.sheet?.tab || 'staples' }; return soft();
+    case 'sback': ui.sheet = { type: 'addfrom', tab: ui.sheet?.tab || 'staples' }; return soft();
+    case 'sset': {
+      const x = findRow('staples', id); if (!x) return;
+      updateRow('staples', id, x.list === 'costco' ? { category: t.dataset.v } : { store: t.dataset.v || null });
+      ui.sheet = { type: 'addfrom', tab: ui.sheet?.tab || 'staples' }; return soft();
+    }
+    case 'sdel': { const x = { ...findRow('staples', id) }; removeRow('staples', id); offerUndo(`Removed ${x.name}`, () => restoreRow('staples', x)); ui.sheet = { type: 'addfrom', tab: ui.sheet?.tab || 'staples' }; return soft(); }
+    // brain dump
+    case 'dumpopen': ui.sheet = { type: 'dump', k: t.dataset.k }; ui.dumpText = ''; ui.dump = null; return soft();
+    case 'dumpcat': ui.dumpCat = t.dataset.v; { const b = $app.querySelector('#dumpbox'); if (b) ui.dumpText = b.value; } return soft();
+    case 'dumpread': {
+      const box = $app.querySelector('#dumpbox'), text = box ? box.value : '';
+      ui.dumpText = text;
+      const lines = splitDump(text);
+      if (!lines.length) { box?.focus(); return; }
+      const k = ui.sheet?.k === 'kitchen' ? 'kitchen' : 'todo';
+      if (k === 'todo') { const lists = taskLists(); ui.dumpCat = lists.includes(ui.dumpCat) ? ui.dumpCat : (lists.includes(ui.taskCat) ? ui.taskCat : lists[0]); }
+      const have = new Set(recipes().map((r) => norm(r.title)));
+      ui.dump = lines.map((l) => { if (k === 'todo') return { title: l, on: true }; const x = ideaOf(l); const dup = have.has(norm(x.title)); return { ...x, dup, on: !dup }; });
+      ui.sheet = { type: 'dumpreview', k }; return soft();
+    }
+    case 'dumpback': ui.sheet = { type: 'dump', k: ui.sheet?.k }; return soft();
+    case 'dumptog': { const x = ui.dump?.[+t.dataset.i]; if (x) x.on = !x.on; return soft([[`[data-act="dumptog"][data-i="${t.dataset.i}"] .cb`, 'jelly']]); }
+    case 'dumpsave': {
+      if (t.disabled) return;
+      const k = ui.sheet?.k === 'kitchen' ? 'kitchen' : 'todo', xs = (ui.dump || []).filter((x) => x.on);
+      const made = xs.map((x) => k === 'kitchen'
+        ? insertRow('recipes', { title: x.title, ingredients: null, steps: null, source_url: x.url, notes: null })
+        : insertRow('tasks', { kind: 'task', title: x.title, category: ui.dumpCat, priority: false, active: true, repeat_mode: 'once', every: 1, unit: 'week', due_date: null, done_at: null }));
+      const table = k === 'kitchen' ? 'recipes' : 'tasks';
+      offerUndo(`Added ${plural(made.length, k === 'kitchen' ? 'idea' : 'to-do')}`, () => made.forEach((r) => removeRow(table, r.id)));
+      ui.dump = null; ui.dumpText = ''; ui.sheet = null;
+      return soft();
+    }
     case 'close': ui.sheet = null; ui.edit = false; ui.ingrDays = null; return soft();
     // kitchen
     case 'loc': ui.loc = t.dataset.loc; ls.set(K.loc, ui.loc); return soft();
