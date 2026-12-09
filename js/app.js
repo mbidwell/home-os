@@ -13,7 +13,7 @@ import { splitDump, ideaOf } from './dump.js';
 import { materialsOf, materialsNeeded } from './activities.js';
 import { nextNum, mergeContents, contentLines, findTotes, parseToteHash } from './totes.js';
 
-const VERSION = '47';
+const VERSION = '48';
 const T = window.homeosTheme;
 const Q = new URLSearchParams(location.search);
 const PREVIEW = T.isPreview ? Q.get('preview') : null; // local screenshots only
@@ -1982,14 +1982,23 @@ function calButtons(k) {
   return calApp() === 'apple' ? a('pri') + g('ghost') : g('pri') + a('ghost');
 }
 // Backup: one file with everything this phone has (no calendar links or passwords are stored here).
+// On phones it opens the share sheet (Save to Files); it only counts once the file is saved or sent.
 function downloadBackup() {
   const data = { app: 'home', version: VERSION, saved_at: new Date().toISOString(), profiles: state.profiles, ...Object.fromEntries(TABLES.filter((t) => t !== 'calendar_sync').map((t) => [t, state.rows[t]])) };
+  const name = `home-backup-${todayStr()}.json`, blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
+  const done = () => { ls.set(K.backup, new Date().toISOString()); render({ soft: true, keepFocus: '__none' }); };
+  const file = typeof File === 'function' ? new File([blob], name, { type: 'application/json' }) : null;
+  if (file && navigator.canShare?.({ files: [file] })) {
+    // Called straight from the tap, so the share sheet is allowed to open. Closing it without saving doesn't count.
+    navigator.share({ files: [file], title: 'Home backup' }).then(done, (e) => { if (e?.name !== 'AbortError') alert('That didn’t save. Try again.'); });
+    return;
+  }
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
-  a.download = `home-backup-${todayStr()}.json`;
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-  ls.set(K.backup, new Date().toISOString());
+  done();
 }
 const icsStamp = (iso) => new Date(iso).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
 function gcalLink(k) {
