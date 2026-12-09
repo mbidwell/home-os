@@ -10,20 +10,22 @@ import * as A from './aisles.js';
 import * as R from './routines.js';
 import { parseStock } from './stock.js';
 import { splitDump, ideaOf } from './dump.js';
+import { materialsOf, materialsNeeded } from './activities.js';
+import { nextNum, mergeContents, contentLines, findTotes, parseToteHash } from './totes.js';
 
-const VERSION = '45';
+const VERSION = '47';
 const T = window.homeosTheme;
 const Q = new URLSearchParams(location.search);
 const PREVIEW = T.isPreview ? Q.get('preview') : null; // local screenshots only
 const $app = document.getElementById('app');
-const K = { profiles: 'homeos-profiles', queue: 'homeos-queue', rows: 'homeos-rows', loc: 'homeos-kitchen-loc', later: 'homeos-partner-later', stores: 'homeos-store-memory', choreTab: 'homeos-chore-tab', lists: 'homeos-task-lists', who: 'homeos-chore-who', debug: 'homeos-debug', ktab: 'homeos-kitchen-tab', calapp: 'homeos-cal-app', seen: 'homeos-cheer-seen', gstore: 'homeos-grocery-store', backup: 'homeos-last-backup' };
+const K = { profiles: 'homeos-profiles', queue: 'homeos-queue', rows: 'homeos-rows', loc: 'homeos-kitchen-loc', later: 'homeos-partner-later', stores: 'homeos-store-memory', choreTab: 'homeos-chore-tab', lists: 'homeos-task-lists', who: 'homeos-chore-who', debug: 'homeos-debug', ktab: 'homeos-kitchen-tab', calapp: 'homeos-cal-app', seen: 'homeos-cheer-seen', gstore: 'homeos-grocery-store', backup: 'homeos-last-backup', notable: 'homeos-missing-tables' };
 const TABLES = ['grocery_items', 'staples', 'pantry_items', 'tasks', 'task_events',
-  'calendar_events', 'calendar_sync', 'day_settings', 'day_overrides', 'kid_items', 'recipes', 'meal_plan', 'cheers', 'routines', 'house_info'];
+  'calendar_events', 'calendar_sync', 'day_settings', 'day_overrides', 'kid_items', 'recipes', 'meal_plan', 'cheers', 'routines', 'house_info', 'kid_activities', 'storage_totes'];
 // Tables keyed by something other than id.
 const PK = { calendar_events: 'uid', calendar_sync: 'source', day_settings: 'id', day_overrides: 'date', meal_plan: 'slot' };
 const pkOf = (t) => PK[t] || 'id';
 // Newer tables: if one isn't set up yet, keep going without it instead of failing the whole sync.
-const OPTIONAL = new Set(['calendar_events', 'calendar_sync', 'day_settings', 'day_overrides', 'kid_items', 'recipes', 'meal_plan', 'cheers', 'routines', 'house_info']);
+const OPTIONAL = new Set(['calendar_events', 'calendar_sync', 'day_settings', 'day_overrides', 'kid_items', 'recipes', 'meal_plan', 'cheers', 'routines', 'house_info', 'kid_activities', 'storage_totes']);
 // What each table pulls. History (task_events) is add-only: the most recent stretch is enough on a phone.
 const TABLE_Q = {
   task_events: 'task_events?select=*&order=at.desc&limit=800',
@@ -41,12 +43,13 @@ const ls = {
   del(k) { try { localStorage.removeItem(k); } catch {} }
 };
 
-const emptyRows = () => ({ grocery_items: [], staples: [], pantry_items: [], tasks: [], task_events: [], calendar_events: [], calendar_sync: [], day_settings: [], day_overrides: [], kid_items: [], recipes: [], meal_plan: [], cheers: [], routines: [], house_info: [] });
+const emptyRows = () => ({ grocery_items: [], staples: [], pantry_items: [], tasks: [], task_events: [], calendar_events: [], calendar_sync: [], day_settings: [], day_overrides: [], kid_items: [], recipes: [], meal_plan: [], cheers: [], routines: [], house_info: [], kid_activities: [], storage_totes: [] });
 const state = {
   profiles: ls.get(K.profiles, []),
   rows: { ...emptyRows(), ...ls.get(K.rows, {}) },
   queue: ls.get(K.queue, []),
   storeMemory: ls.get(K.stores, {}), // item name -> store it was last bought at
+  noTable: ls.get(K.notable, ['kid_activities', 'storage_totes']), // optional tables not set up yet in Supabase (their feature stays hidden)
   members: [], // household user IDs (so a chore can be assigned before the partner signs in)
   member: true,
   fetched: false,
@@ -55,7 +58,7 @@ const state = {
   error: null
 };
 // Screen-only state (not synced).
-const ui = { gstore: ls.get(K.gstore, 'all'), sheet: null, edit: false, newGroup: null, loc: ls.get(K.loc, 'fridge'), choreTab: ls.get(K.choreTab, 'chores'), who: ls.get(K.who, 'all'), showLater: false, showDone: false, howto: null, taskCat: 'House', resetCount: null, calTab: 'week', ktab: ls.get(K.ktab, 'stock'), week: 0, ingr: {}, ingrDays: null, plan: null, planErr: null };
+const ui = { gstore: ls.get(K.gstore, 'all'), sheet: null, edit: false, newGroup: null, loc: ls.get(K.loc, 'fridge'), choreTab: ls.get(K.choreTab, 'chores'), who: ls.get(K.who, 'all'), showLater: false, showDone: false, howto: null, taskCat: 'House', resetCount: null, calTab: 'week', ktab: ls.get(K.ktab, 'stock'), week: 0, ingr: {}, ingrDays: null, plan: null, planErr: null, findQ: '' };
 
 /* ---------- constants ---------- */
 const STORES = [['costco', 'Costco'], ['wegmans', 'Wegmans'], ['publix', 'Publix'], ['harris_teeter', 'Harris Teeter']];
@@ -152,6 +155,24 @@ if (PREVIEW) {
     rc('r4', 'Pasta with peas', '1 lb pasta\n2 cups frozen peas\n2 tbsp butter\nParmesan'),
     rc('r5', 'Lemon orzo soup', null), rc('r6', 'Recipe from example.com', null, { source_url: 'https://www.example.com/reel/abc/' })
   ];
+  // Kids activities and storage totes: hide them with &noact=1 / &notote=1 to see the app before their tables are set up.
+  state.noTable = [...(Q.get('noact') ? ['kid_activities'] : []), ...(Q.get('notote') ? ['storage_totes'] : [])];
+  // Storage totes (made up). &find= fills the Find it box.
+  const tt = (id, num, place, contents, o = {}) => ({ id, num, place, contents, notes: null, created_at: now, updated_at: now, deleted_at: null, ...o });
+  state.rows.storage_totes = [
+    tt('tt1', 1, 'Garage, top shelf', 'Christmas lights\nTree skirt\nOrnament hooks\nStockings\nAdvent calendar'),
+    tt('tt2', 2, 'Garage, top shelf', 'Beach towels\nSand toys\nCooler bags'),
+    tt('tt3', 3, 'Attic', 'Baby clothes 6–12m\nSwaddles\nBaby monitor'),
+    tt('tt4', 4, 'Basement closet', 'Patio string lights\nExtension cords\nZip ties', { notes: 'Heavy, lift with two' })
+  ];
+  if (Q.get('find')) ui.findQ = Q.get('find');
+  const ka = (id, title, o = {}) => ({ id, title, on_date: null, materials: null, link: null, notes: null, done_at: null, created_at: now, ...o });
+  state.rows.kid_activities = [
+    ka('a1', 'Paper snowflakes', { on_date: today, materials: 'White paper, Kid scissors' }),
+    ka('a2', 'Salt dough ornaments', { on_date: S.addDays(today, 3), materials: 'Flour\nSalt\nRibbon\nPaint' }),
+    ka('a3', 'Blanket fort'), ka('a4', 'Bird feeder', { link: 'https://www.example.com/bird-feeder', materials: 'Pinecones\nPeanut butter\nBirdseed' }),
+    ka('a5', 'Cookie decorating', { on_date: S.addDays(today, -2), done_at: now })
+  ];
   const wk0 = M.weekStart(today), mp = (d, meal, o) => ({ slot: M.slotOf(S.addDays(wk0, d), meal), date: S.addDays(wk0, d), meal, recipe_id: null, text: null, ...o });
   state.rows.meal_plan = [mp(0, 'dinner', { recipe_id: 'r1' }), mp(1, 'dinner', { text: 'Leftovers' }), mp(2, 'dinner', { recipe_id: 'r2' }), mp(4, 'dinner', { text: 'Pizza night' }), mp(5, 'dinner', { recipe_id: 'r3' })];
   const sd = S.weekdayOf(today) === 0 ? 6 : S.weekdayOf(today) - 1; // today's slot gets a dinner too
@@ -197,7 +218,7 @@ if (PREVIEW) {
   if (Q.get('preview') === 'kitchen') state.rows.grocery_items = state.rows.grocery_items.filter((g) => g.name !== 'Eggs');
   // Screen check (tools/screencheck.mjs): any sheet by type, with &sid= or the first sample row.
   if (ui.sheet && Q.get('sid')) ui.sheet.id = Q.get('sid');
-  const firstOf = { gitem: 'grocery_items', pitem: 'pantry_items', house: 'house_info', chore: 'tasks', task: 'tasks', kid: 'kid_items', routine: 'routines', recipe: 'recipes', staple: 'staples' };
+  const firstOf = { gitem: 'grocery_items', pitem: 'pantry_items', house: 'house_info', chore: 'tasks', task: 'tasks', kid: 'kid_items', routine: 'routines', recipe: 'recipes', staple: 'staples', activity: 'kid_activities', tote: 'storage_totes' };
   if (ui.sheet && !ui.sheet.id && firstOf[ui.sheet.type]) ui.sheet.id = state.rows[firstOf[ui.sheet.type]][0]?.id;
   if (ui.sheet && !ui.sheet.date) ui.sheet.date = today;
 }
@@ -388,6 +409,7 @@ async function pull() {
         ls.set(K.stores, mem);
         state.profiles = profiles;
         TABLES.forEach((t, i) => { if (tables[i]) state.rows[t] = tables[i]; });
+        state.noTable = TABLES.filter((t, i) => OPTIONAL.has(t) && !tables[i]); ls.set(K.notable, state.noTable);
         overlayQueue();
         ls.set(K.profiles, state.profiles);
         saveRows();
@@ -574,7 +596,7 @@ function phoneLine(th) {
 }
 
 // Pages you reach from a link get a back button to where they came from.
-const BACK = { events: ['#/settings', 'Settings'], calendar: ['#/home', 'Today'], kids: ['#/home', 'Today'], reset: ['#/chores', 'Chores'], house: ['#/settings', 'Settings'] };
+const BACK = { events: ['#/settings', 'Settings'], calendar: ['#/home', 'Today'], kids: ['#/home', 'Today'], reset: ['#/chores', 'Chores'], house: ['#/settings', 'Settings'], storage: ['#/settings', 'Settings'], tote: ['#/storage', 'Storage'] };
 function header(eyebrow, title) {
   const b = BACK[route()];
   const back = b ? `<a class="back press" href="${b[0]}" aria-label="Back to ${b[1]}">${ic('back')}${b[1]}</a>` : '';
@@ -1134,6 +1156,106 @@ function houseSheet(r) {
     <button class="ghost press" data-act="hidel" data-id="${r.id}" style="margin-top:14px">Delete</button></div>`;
 }
 
+/* ---------- storage totes: a number on the label, a place, and what's inside. Shared by both phones. ---------- */
+const totesOn = () => !state.noTable.includes('storage_totes');
+const totes = () => live('storage_totes').sort((a, b) => a.num - b.num);
+const toteByNum = (n) => live('storage_totes').find((t) => t.num === n);
+// #/tote/7, or in preview &tote=7.
+const toteNum = () => parseToteHash(location.hash) ?? (PREVIEW && !location.hash ? parseToteHash(`#/tote/${Q.get('tote')}`) : null);
+// What's going in a tote, typed or dictated: sentences and lines (splitDump), and a spoken list's commas too ("lights, tree skirt").
+const toteLines = (text) => splitDump(text).flatMap((l) => l.split(/,\s+/)).map((x) => x.trim()).filter(Boolean).map((x) => x.charAt(0).toUpperCase() + x.slice(1));
+// Escape text and mark each word of the search in it.
+function hl(text, words) {
+  const s = String(text || ''), low = s.toLowerCase(), on = new Array(s.length).fill(false);
+  for (const w of words) for (let i = w ? low.indexOf(w) : -1; i >= 0; i = low.indexOf(w, i + w.length)) for (let j = i; j < i + w.length; j++) on[j] = true;
+  let out = '', open = false;
+  for (let i = 0; i < s.length; i++) { if (on[i] !== open) { out += on[i] ? '<mark>' : '</mark>'; open = on[i]; } out += esc(s[i]); }
+  return open ? out + '</mark>' : out;
+}
+function toteResults() {
+  const q = (ui.findQ || '').trim().toLowerCase();
+  if (!q) {
+    const all = totes();
+    if (!all.length) return '<p class="empty">No totes yet. Set one up, then write its number on the label.</p>';
+    return `<div class="list">${all.map((t) => { const ls3 = contentLines(t.contents), more = ls3.length > 3 ? ` and ${ls3.length - 3} more` : '';
+      return `<div class="it"><a class="nm" href="#/tote/${t.num}">Tote ${t.num}<small>${esc(t.place || 'No place yet')}</small>${ls3.length ? `<small>${esc(ls3.slice(0, 3).join(', '))}${more}</small>` : ''}</a></div>`; }).join('')}</div>`;
+  }
+  const found = findTotes(state.rows.storage_totes, q);
+  if (!found.length) return '<p class="empty">Not in any tote yet.</p>';
+  const words = /^(?:tote\s+)?\d+$/.test(q) ? [] : q.split(/\s+/);
+  return `<div class="list">${found.map(({ tote: t, hits, where }) => `<div class="it"><a class="nm" href="#/tote/${t.num}">Tote ${t.num}${t.place ? ` · ${hl(t.place, words)}` : ''}${hits.map((h) => `<small>${hl(h, words)}</small>`).join('')}${where === 'notes' ? `<small>${hl(t.notes, words)}</small>` : ''}</a></div>`).join('')}</div>`;
+}
+function storageView() {
+  const n = totes().length;
+  return `${header(n ? plural(n, 'tote') : 'Shared by both phones', 'Storage')}
+  <main>
+    <form class="qa slim rise" data-form="tfind" role="search" autocomplete="off"><div class="row"><input class="fld" name="q" type="text" value="${esc(ui.findQ || '')}" placeholder="Find it" enterkeyhint="search" maxlength="80" autocapitalize="off" spellcheck="false" aria-label="Find it"></div></form>
+    <div id="tres" class="rise d1" aria-live="polite">${toteResults()}</div>
+    <button class="more press rise d2" data-act="tnew">+ New tote</button>
+  </main>
+  ${dock('settings')}`;
+}
+function toteView() {
+  const n = toteNum();
+  if (n == null) return storageView();
+  const t = toteByNum(n);
+  if (!t) {
+    const looking = !PREVIEW && !state.fetched && !state.netFail && !state.error; // just signed in: the first sync hasn't come back yet
+    return `${header('Shared by both phones', `Tote ${n}`)}
+  <main>
+    <p class="empty rise">${looking ? `Looking for Tote ${n}…` : `Tote ${n} isn't set up yet`}</p>
+    ${looking ? '' : `<button class="pri press rise d1" data-act="tset" data-n="${n}">${ic('plus')}Set it up</button>`}
+  </main>
+  ${dock('settings')}`;
+  }
+  const lines = contentLines(t.contents);
+  const note = t.notes && t.notes.length > 40 ? `${t.notes.slice(0, 40).trim()}…` : t.notes;
+  return `${header(lines.length ? plural(lines.length, 'thing') + ' inside' : 'Empty', `<button class="tname press" data-act="tedit" data-id="${t.id}" aria-label="Tote ${n}: change its place and notes">Tote ${n}</button>`)}
+  <main>
+    <div class="grp rise tplace">
+      <button class="fl press" data-act="tedit" data-id="${t.id}">Place<span class="v">${esc(t.place || 'Add a place')} ${ic('chev')}</span></button>
+      ${t.notes ? `<button class="fl press" data-act="tedit" data-id="${t.id}">Notes<span class="v">${esc(note)}</span></button>` : ''}
+    </div>
+    ${sec('Inside', lines.length ? 'Tap to take out' : '')}
+    ${lines.length ? `<div class="list rise d1">${lines.map((l, i) => `<div class="it"><button class="nm" data-act="tline" data-id="${t.id}" data-i="${i}" data-v="${esc(l)}">${esc(l)}</button><button class="plus press" data-act="tline" data-id="${t.id}" data-i="${i}" data-v="${esc(l)}" aria-label="Take out ${esc(l)}">${ic('x')}</button></div>`).join('')}</div>` : '<p class="empty">Nothing in it yet. Type or say what goes in.</p>'}
+    <form class="qa slim" data-form="tput" autocomplete="off"><div class="row"><textarea class="fld" name="lines" rows="1" placeholder="Add what's in it" maxlength="2000" autocapitalize="sentences" aria-label="Add to Tote ${n}"></textarea><button class="add press" type="submit" aria-label="Add">${ic('plus')}</button></div></form>
+    <button class="more press" data-act="dumpopen" data-k="tote" data-id="${t.id}">${ic('mic')}Say what's inside</button>
+    ${lines.length ? `<button class="ghost press" data-act="tempty" data-id="${t.id}" style="margin-top:18px">Empty it</button>` : ''}
+    <button class="ghost press" data-act="tdel" data-id="${t.id}" style="margin-top:${lines.length ? 10 : 18}px">Delete tote</button>
+  </main>
+  ${dock('settings')}`;
+}
+function toteSheet(t) {
+  if (!t || t.deleted_at) return '';
+  return `<h2>Tote ${t.num}<button class="lnk" data-act="close">Done</button></h2>
+    <div class="list frm"><label class="frow">Place<input class="txt" data-tf="place" data-id="${t.id}" value="${esc(t.place || '')}" placeholder="Garage, top shelf" maxlength="80" enterkeyhint="done"></label></div>
+    ${sec('Notes')}<textarea class="ta" data-tf="notes" data-id="${t.id}" rows="3" maxlength="1000" placeholder="Optional">${esc(t.notes || '')}</textarea>`;
+}
+// A new tote goes straight to the server (not the offline queue): its number must be free on both phones.
+let creatingTote = false;
+async function createTote(num) {
+  const go = () => { const h = `#/tote/${num}`; if (location.hash !== h) location.replace(h); else render({ soft: true, keepFocus: '__none' }); };
+  if (PREVIEW) { insertRow('storage_totes', { num, place: null, contents: null, notes: null }); return go(); }
+  if (creatingTote) return;
+  if (!navigator.onLine) { alert('Needs a connection.'); return; }
+  creatingTote = true;
+  const now = new Date().toISOString();
+  const row = { id: uid(), num, place: null, contents: null, notes: null, created_at: now, updated_at: now };
+  try {
+    const got = await api.rest('storage_totes', { method: 'POST', body: row, prefer: 'return=representation' });
+    const saved = (Array.isArray(got) ? got[0] : got) || row;
+    state.rows.storage_totes.push(saved);
+    justSaved.set(saved.id, { table: 'storage_totes', data: saved, until: Date.now() + 15000 });
+    saveRows();
+    go();
+  } catch (e) {
+    if (e.network) alert('Needs a connection.');
+    else if (e.signedOut) onErr(e);
+    else if (e.status === 409 || /duplicate key/i.test(e.message || '')) { await pull(); alert(`Tote ${num} is already set up`); go(); }
+    else alert(`Couldn't set up Tote ${num}. ${e.message || ''}`.trim());
+  } finally { creatingTote = false; }
+}
+
 function choreRow(c, today) {
   const fit = fitFor(c, today);
   const due = S.shownDue(c, today), late = S.isOverdue(c, today);
@@ -1656,7 +1778,7 @@ function backupRow() {
 
 function headsUp(td) {
   // Most urgent first; only three show until you ask for the rest (fewer choices, less noise).
-  const rows = [thawCard(td), rateRow(td), leftoverRows(), shopCard(), planNextCard(td), recapRow(td), resetCard(), backupRow()].filter(Boolean)
+  const rows = [activityCard(td), thawCard(td), rateRow(td), leftoverRows(), shopCard(), planNextCard(td), recapRow(td), resetCard(), backupRow()].filter(Boolean)
     .flatMap((h) => h.split(/(?=<(?:div|a|button) class="card)/).filter((x) => x.trim()));
   if (!rows.length) return '';
   const shown = ui.allHeads ? rows : rows.slice(0, 3), more = rows.length - shown.length;
@@ -1753,6 +1875,7 @@ function kidsView() {
       <div class="row when2"><input class="dt" name="when" type="datetime-local" aria-label="When"></div>
     </form>
     ${upcoming.length ? `${sec('Appointments', upcoming.length)}<div class="list">${upcoming.map(apptRow).join('')}</div>` : `<p class="empty">No appointments coming up.</p>`}
+    ${actsOn() ? activitiesBlock(today) : ''}
     ${sec('Every week', live('routines').length || '')}
     ${live('routines').length ? `<div class="list">${live('routines').sort((a, b) => a.title.localeCompare(b.title)).map((r) => { const br = R.breakOn(r, today), nb = R.nextBreak(r, today); return `<div class="it"><button class="nm" data-act="rtitem" data-id="${r.id}">${esc(r.title)}<span class="when">${esc(R.daysLabel(r.weekdays))} · ${esc(span(r.start_time, r.end_time))} · ${esc(routineWho(r))}</span>${br ? `<span class="when">On break until ${esc(shortDay(br.to, { month: 'short', day: 'numeric' }))}</span>` : nb ? `<span class="when">Next break ${esc(shortDay(nb.from, { month: 'short', day: 'numeric' }))}</span>` : ''}</button></div>`; }).join('')}</div>` : ''}
     <button class="more press" data-act="rtnew">${ic('plus')}Add something weekly (preschool, a class…)</button>
@@ -1761,6 +1884,51 @@ function kidsView() {
     ${supplies.length ? `<div class="list">${supplies.map(supRow).join('')}</div>` : ''}
   </main>
   ${dock('home')}`;
+}
+
+/* ---------- kids activities: ideas, a day for each, and one running list of materials ---------- */
+const actsOn = () => !state.noTable.includes('kid_activities');
+function activitiesBlock(today) {
+  const all = live('kid_activities');
+  const planned = all.filter((a) => a.on_date && !a.done_at && a.on_date >= today).sort((a, b) => a.on_date.localeCompare(b.on_date));
+  const ideas = all.filter((a) => !a.done_at && (!a.on_date || a.on_date < today)).sort((a, b) => a.title.localeCompare(b.title));
+  const done = all.filter((a) => a.done_at).sort((a, b) => String(b.done_at).localeCompare(String(a.done_at)));
+  const need = materialsNeeded(all, today, 14);
+  const row = (a) => { const n = materialsOf(a.materials).length; return `<div class="it"><button class="nm" data-act="aitem" data-id="${a.id}">${esc(a.title)}<small>${[a.done_at ? 'Done' : a.on_date && a.on_date >= today ? S.dueLabel(a.on_date, today) : 'Idea', n ? plural(n, 'material') : '', a.link ? 'Link' : ''].filter(Boolean).join(' · ')}</small></button></div>`; };
+  const mrow = (m) => `<div class="it"><span class="nm">${esc(m.name)}<small>For ${esc(m.for.join(', '))}</small></span>${onGrocery(m.name) ? `<span class="onlist">${ic('check')}On list</span>` : `<button class="plus press" data-act="agro" data-name="${esc(m.name)}" aria-label="Add ${esc(m.name)} to the grocery list">${ic('plus')}</button>`}</div>`;
+  const shownIdeas = ui.allIdeas ? ideas : ideas.slice(0, 5);
+  return `${sec('Activities', planned.length ? `${planned.length} planned` : '')}
+    <form class="qa slim" data-form="aadd" autocomplete="off" style="margin:0 0 8px"><div class="row"><input class="fld" name="name" type="text" placeholder="Add an activity idea" maxlength="120" enterkeyhint="done" aria-label="Activity"><button class="add press" type="submit" aria-label="Add">${ic('plus')}</button></div></form>
+    <button class="more press" data-act="dumpopen" data-k="activity">${ic('mic')}Brain dump activities</button>
+    ${planned.length ? `<div class="list">${planned.map(row).join('')}</div>` : ''}
+    ${need.length ? `${sec('Materials needed', 'Next 2 weeks')}<div class="list">${need.map(mrow).join('')}</div>` : ''}
+    ${ideas.length ? `${sec('Activity ideas', ideas.length)}<div class="list">${shownIdeas.map(row).join('')}</div>${ideas.length > 5 ? `<button class="clear press moreh" data-act="moreideas">${ui.allIdeas ? 'Show less' : `Show ${ideas.length - 5} more`}</button>` : ''}` : ''}
+    ${done.length ? (ui.showActDone ? `${sec('Done', done.length)}<div class="list">${done.slice(0, 20).map(row).join('')}</div>` : `<button class="clear press moreh" data-act="actdone">Show ${plural(done.length, 'done activity', 'done activities')}</button>`) : ''}
+    ${!all.length ? '<p class="empty">Add activity ideas, then give one a day and the materials it needs.</p>' : ''}`;
+}
+function activitySheet(a) {
+  if (!a || a.deleted_at) return '';
+  const link = a.link && /^https?:\/\//i.test(a.link) ? `<a class="src press" href="${esc(a.link)}" target="_blank" rel="noopener">${ic('link')}Open the link</a>` : '';
+  return `<h2><input class="ttl" data-af="title" data-id="${a.id}" value="${esc(a.title)}" maxlength="120" aria-label="Name" enterkeyhint="done"><button class="lnk" data-act="close">Done</button></h2>
+    <div class="scroll">
+      <div class="list frm">
+        <label class="frow">Day<input type="date" class="dt" data-af="on_date" data-id="${a.id}" value="${a.on_date || ''}" aria-label="Day"></label>
+        <label class="frow">Link<input class="txt" data-af="link" data-id="${a.id}" value="${esc(a.link || '')}" placeholder="Optional" maxlength="500" inputmode="url" autocapitalize="off"></label>
+      </div>
+      ${link}
+      ${sec('Materials', 'One per line')}<textarea class="ta" data-af="materials" data-id="${a.id}" rows="4" placeholder="Flour&#10;Salt&#10;Ribbon">${esc(a.materials || '')}</textarea>
+      ${sec('Notes')}<textarea class="ta" data-af="notes" data-id="${a.id}" rows="3" placeholder="Optional">${esc(a.notes || '')}</textarea>
+      <button class="ghost press" data-act="adone" data-id="${a.id}" style="margin-top:14px">${a.done_at ? 'Do it again' : 'Mark done'}</button>
+      <button class="ghost press" data-act="adel" data-id="${a.id}" style="margin-top:10px">Delete</button>
+    </div>`;
+}
+// Today: an activity planned for today, with what it needs.
+function activityCard(td) {
+  if (!actsOn()) return '';
+  return live('kid_activities').filter((a) => a.on_date === td && !a.done_at).map((a) => {
+    const ms = materialsOf(a.materials);
+    return `<div class="card"><div class="ic">${ic('kid')}</div><div><b>${esc(a.title)}</b><small>Activity today${ms.length ? `. You need ${esc(ms.slice(0, 4).join(', ').toLowerCase())}${ms.length > 4 ? ` and ${ms.length - 4} more` : ''}` : ''}.</small></div><button class="mini press go" data-act="adone" data-id="${a.id}">Done</button></div>`;
+  }).join('');
 }
 
 function routineSheet(r) {
@@ -1901,14 +2069,16 @@ function sheetView() {
   else if (s.type === 'sayall') body = sayAllSheet();
   else if (s.type === 'staple') body = stapleSheet(findRow('staples', s.id));
   else if (s.type === 'dump') body = dumpSheet();
+  else if (s.type === 'activity') body = activitySheet(findRow('kid_activities', s.id));
   else if (s.type === 'dumpreview') body = dumpReviewSheet();
   else if (s.type === 'fitweek') body = fitWeekSheet();
   else if (s.type === 'house') body = houseSheet(findRow('house_info', s.id));
+  else if (s.type === 'tote') body = toteSheet(findRow('storage_totes', s.id));
   else if (s.type === 'sayreview') body = sayReviewSheet();
   else if (s.type === 'plan') body = planSheet();
   else if (s.type === 'addcal') { const k = findRow('kid_items', s.id); body = k && k.starts_at ? `<h2>${esc(k.title)}</h2><div class="list opts"><a class="opt press" target="_blank" rel="noopener" href="${gcalLink(k)}">Google Calendar${ic('chev')}</a><button class="opt press" data-act="ics" data-id="${k.id}">Apple Calendar, with a 1 hour alert${ic('chev')}</button></div><p class="hint">To skip this step, pick your calendar in Settings.</p>` : ''; }
   if (!body) { ui.sheet = null; return ''; }
-  return `<div class="scrim" data-act="close"></div><div class="bs${['addfrom', 'chore', 'meal', 'recipe', 'ingr', 'ai', 'paste', 'planpaste', 'plan', 'routine', 'sayall', 'sayreview', 'fitweek', 'dump', 'dumpreview'].includes(s.type) ? '' : ' short'}" role="dialog" aria-modal="true">
+  return `<div class="scrim" data-act="close"></div><div class="bs${['addfrom', 'chore', 'meal', 'recipe', 'ingr', 'ai', 'paste', 'planpaste', 'plan', 'routine', 'sayall', 'sayreview', 'fitweek', 'dump', 'dumpreview', 'activity'].includes(s.type) ? '' : ' short'}" role="dialog" aria-modal="true">
     <div class="grab" data-act="close"></div>${body}</div>`;
 }
 
@@ -1967,25 +2137,28 @@ function stapleSheet(x) {
 }
 
 /* ---------- brain dump: type or dictate everything, each line or sentence becomes its own item ---------- */
+const dumpKind = () => (['kitchen', 'activity', 'tote'].includes(ui.sheet?.k) ? ui.sheet.k : 'todo');
 function dumpSheet() {
-  const k = ui.sheet?.k === 'kitchen' ? 'kitchen' : 'todo';
+  const k = dumpKind();
   const lists = taskLists(), cat = lists.includes(ui.dumpCat) ? ui.dumpCat : (lists.includes(ui.taskCat) ? ui.taskCat : lists[0]);
   return `<h2>Brain dump<button class="lnk" data-act="close">Cancel</button></h2>
     <p class="hint" style="margin-top:0">${k === 'kitchen'
       ? 'Recipe names, ideas, links from Instagram or anywhere. Type or tap the 🎤. Each line becomes a recipe idea; add the real recipe later, or never.'
+      : k === 'activity' ? 'Things to do with the kids, and links from Instagram or Pinterest. Type or tap the 🎤. Each line becomes an activity idea; give it a day and materials later.'
+      : k === 'tote' ? "Say what's going in this tote."
       : 'Type or tap the 🎤 and say everything on your mind. Each line or sentence becomes its own to-do.'}</p>
     ${k === 'todo' ? `<div class="picks" style="padding:0 0 10px">${lists.map((l) => `<button type="button" class="pick press${l === cat ? ' on' : ''}" data-act="dumpcat" data-v="${esc(l)}">${esc(l)}</button>`).join('')}</div>` : ''}
-    <div class="scroll"><textarea class="ta" id="dumpbox" rows="9" placeholder="${k === 'kitchen' ? 'Lemon pasta from Sarah…' : 'Call the dentist…'}" autocapitalize="sentences">${esc(ui.dumpText || '')}</textarea></div>
+    <div class="scroll"><textarea class="ta" id="dumpbox" rows="9" placeholder="${k === 'kitchen' ? 'Lemon pasta from Sarah…' : k === 'activity' ? 'Salt dough ornaments…' : k === 'tote' ? 'Christmas lights…' : 'Call the dentist…'}" autocapitalize="sentences">${esc(ui.dumpText || '')}</textarea></div>
     <div class="foot2"><button class="pri press" data-act="dumpread">${ic('arr')}Review</button></div>`;
 }
 function dumpReviewSheet() {
-  const xs = ui.dump || [], k = ui.sheet?.k === 'kitchen' ? 'kitchen' : 'todo';
+  const xs = ui.dump || [], k = dumpKind();
   if (!xs.length) return '';
   const n = xs.filter((x) => x.on).length;
   const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return 'link'; } };
-  const sub = (x) => k === 'kitchen' ? [x.url ? `Link: ${host(x.url)}` : '', x.dup ? 'Already saved' : ''].filter(Boolean).join(' · ') : esc(ui.dumpCat || '');
+  const sub = (x) => k === 'tote' ? (x.dup ? 'Already in it' : '') : k !== 'todo' ? [x.url ? `Link: ${host(x.url)}` : '', x.dup ? 'Already saved' : ''].filter(Boolean).join(' · ') : esc(ui.dumpCat || '');
   const row = (x, i) => `<div class="it ing" data-act="dumptog" data-i="${i}" role="checkbox" aria-checked="${x.on}"><span class="cb${x.on ? ' on' : ''}">${x.on ? ic('check') : ''}</span><span class="nm">${esc(x.title)}${sub(x) ? `<small>${sub(x)}</small>` : ''}</span></div>`;
-  const word = k === 'kitchen' ? 'idea' : 'to-do';
+  const word = k === 'todo' ? 'to-do' : k === 'tote' ? 'thing' : 'idea';
   return `<h2>Check the list<button class="lnk" data-act="dumpback">Edit</button></h2>
     <p class="hint" style="margin-top:0">Uncheck anything that isn't right. You can change names after.</p>
     <div class="scroll"><div class="list">${xs.map(row).join('')}</div></div>
@@ -2080,6 +2253,7 @@ function settingsView() {
       <button class="fl press" data-act="cheertry">Preview a cheer<span class="v">${ic('star')}</span></button>
     </div>` : ''}
     <a class="fl press grp rise d1 hlink" href="#/house">House info<span class="v">${live('house_info').length ? plural(live('house_info').length, 'item') : 'Water shut-off, filters…'} ${ic('chev')}</span></a>
+    ${totesOn() ? `<a class="fl press grp rise d1 hlink" href="#/storage">Storage<span class="v">${live('storage_totes').length ? plural(live('storage_totes').length, 'tote') : "Find what's in which tote"} ${ic('chev')}</span></a>` : ''}
     <p class="gt">Lists</p>
     <div class="grp rise d1">
       <label class="fl press">Import Costco list<span class="v">${costco ? `${costco} items` : 'CSV file'}</span><input class="hide" type="file" accept=".csv,text/csv" data-act="costcocsv"></label>
@@ -2172,15 +2346,21 @@ async function importChores(file) {
 
 /* ---------- render + events ---------- */
 let current = '';
-const ROUTES = ['home', 'grocery', 'kitchen', 'chores', 'reset', 'settings', 'calendar', 'kids', 'events', 'house'];
+const ROUTES = ['home', 'grocery', 'kitchen', 'chores', 'reset', 'settings', 'calendar', 'kids', 'events', 'house', 'storage'];
 function route() {
   if (!api.getSession()) return 'signin';
   if (PREVIEW && PREVIEW !== 'signin' && !location.hash) return PREVIEW;
+  // A scanned label (#/tote/7). Until the first sync says the table exists, show the page anyway (it says it's looking).
+  const tote = /^#\/tote(\/|$)/.test(location.hash);
+  if (tote || location.hash === '#/storage') {
+    if (!totesOn() && state.fetched) return 'home';
+    return tote && parseToteHash(location.hash) != null ? 'tote' : 'storage'; // #/tote/0, #/tote/abc: the Storage page
+  }
   const h = location.hash.replace('#/', '');
   return ROUTES.includes(h) ? h : 'home';
 }
 
-const VIEWS = { signin: signinView, home: homeView, grocery: groceryView, kitchen: kitchenView, chores: choresView, reset: resetView, settings: settingsView, calendar: calendarView, kids: kidsView, events: eventsView, house: houseView };
+const VIEWS = { signin: signinView, home: homeView, grocery: groceryView, kitchen: kitchenView, chores: choresView, reset: resetView, settings: settingsView, calendar: calendarView, kids: kidsView, events: eventsView, house: houseView, storage: storageView, tote: toteView };
 
 function render({ soft = false, keepFocus = null, fx = null } = {}) {
   const r = route();
@@ -2223,6 +2403,24 @@ function render({ soft = false, keepFocus = null, fx = null } = {}) {
 $app.addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = e.target, kind = f.dataset.form;
+  if (kind === 'tfind') { f.q.blur(); return; } // it filters as you type; Search just closes the keyboard
+  if (kind === 'tput') {
+    const tt = toteByNum(toteNum()), lines = toteLines(f.lines.value);
+    if (!tt || !lines.length) return;
+    const merged = mergeContents(tt.contents, lines);
+    if (merged.length > 4000) { alert(`Tote ${tt.num} is full. Take something out first.`); return; }
+    updateRow('storage_totes', tt.id, { contents: merged || null });
+    f.lines.value = '';
+    render({ soft: true, keepFocus: '[data-form="tput"] .fld' });
+    return;
+  }
+  if (kind === 'aadd') {
+    const name = f.name.value.trim();
+    if (!name) return;
+    const x = ideaOf(name, 'Activity'), a = insertRow('kid_activities', { title: x.title, on_date: null, materials: null, link: x.url, notes: null, done_at: null });
+    render({ soft: true, keepFocus: '[data-form="aadd"] .fld', fx: [[`.it:has([data-id="${a.id}"])`, 'pop']] });
+    return;
+  }
   if (kind === 'kappt' || kind === 'ksup') {
     const name = f.name.value.trim();
     if (!name) return;
@@ -2302,6 +2500,8 @@ $app.addEventListener('submit', async (e) => {
   if (PREVIEW) return;
   const btn = f.querySelector('button[type=submit]'), err = f.querySelector('#err');
   const email = f.email.value.trim(), password = f.password.value;
+  // A label scanned before signing in (Safari, first run): land on that tote, not Today.
+  const after = parseToteHash(location.hash) != null || location.hash === '#/storage' ? location.hash : '#/home';
   err.hidden = true;
   if (!email || !password) { err.textContent = 'Enter your email and password.'; err.hidden = false; return; }
   btn.classList.add('ld'); btn.setAttribute('aria-busy', 'true');
@@ -2310,7 +2510,7 @@ $app.addEventListener('submit', async (e) => {
     btn.classList.add('ok');
     await new Promise((r) => setTimeout(r, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 520));
     resetLocal();
-    location.hash = '#/home';
+    location.hash = after;
     render();
     pull();
     rt.wake();
@@ -2382,33 +2582,99 @@ $app.addEventListener('click', (e) => {
     }
     case 'sdel': { const x = { ...findRow('staples', id) }; removeRow('staples', id); offerUndo(`Removed ${x.name}`, () => restoreRow('staples', x)); ui.sheet = { type: 'addfrom', tab: ui.sheet?.tab || 'staples' }; return soft(); }
     // brain dump
-    case 'dumpopen': ui.sheet = { type: 'dump', k: t.dataset.k }; ui.dumpText = ''; ui.dump = null; return soft();
+    // kids activities
+    case 'aitem': ui.sheet = { type: 'activity', id }; return soft();
+    case 'agro': { const n = t.dataset.name; if (n) addGrocery(n); return soft([[`.it:has([data-name="${CSS.escape(n)}"]) .nm`, 'pop']]); }
+    case 'moreideas': ui.allIdeas = !ui.allIdeas; return soft();
+    case 'actdone': ui.showActDone = !ui.showActDone; return soft();
+    case 'adone': {
+      const a = findRow('kid_activities', id); if (!a) return;
+      if (a.done_at) { updateRow('kid_activities', id, { done_at: null, on_date: null }); ui.sheet = null; offerUndo('Back in your ideas', () => updateRow('kid_activities', id, { done_at: a.done_at, on_date: a.on_date })); return soft(); }
+      updateRow('kid_activities', id, { done_at: new Date().toISOString() });
+      ui.sheet = null; offerUndo(`Done: ${a.title}`, () => updateRow('kid_activities', id, { done_at: null }));
+      return soft();
+    }
+    case 'adel': { const a = { ...findRow('kid_activities', id) }; removeRow('kid_activities', id); offerUndo(`Deleted ${a.title}`, () => restoreRow('kid_activities', a)); ui.sheet = null; return soft(); }
+    case 'dumpopen': ui.sheet = { type: 'dump', k: t.dataset.k, id }; ui.dumpText = ''; ui.dump = null; return soft();
     case 'dumpcat': ui.dumpCat = t.dataset.v; { const b = $app.querySelector('#dumpbox'); if (b) ui.dumpText = b.value; } return soft();
     case 'dumpread': {
       const box = $app.querySelector('#dumpbox'), text = box ? box.value : '';
       ui.dumpText = text;
-      const lines = splitDump(text);
+      const k = dumpKind();
+      const lines = k === 'tote' ? toteLines(text) : splitDump(text);
       if (!lines.length) { box?.focus(); return; }
-      const k = ui.sheet?.k === 'kitchen' ? 'kitchen' : 'todo';
       if (k === 'todo') { const lists = taskLists(); ui.dumpCat = lists.includes(ui.dumpCat) ? ui.dumpCat : (lists.includes(ui.taskCat) ? ui.taskCat : lists[0]); }
-      const have = new Set(recipes().map((r) => norm(r.title)));
-      ui.dump = lines.map((l) => { if (k === 'todo') return { title: l, on: true }; const x = ideaOf(l); const dup = have.has(norm(x.title)); return { ...x, dup, on: !dup }; });
+      if (k === 'tote') {
+        const have = new Set(contentLines(findRow('storage_totes', ui.sheet?.id)?.contents).map((l) => norm(l.replace(/[.,;!]+$/, ''))));
+        const seen = new Set();
+        ui.dump = lines.filter((l) => { const key = norm(l); return !seen.has(key) && seen.add(key); }).map((l) => { const dup = have.has(norm(l)); return { title: l, dup, on: !dup }; });
+        ui.sheet = { type: 'dumpreview', k, id: ui.sheet?.id }; return soft();
+      }
+      const have = new Set((k === 'activity' ? live('kid_activities') : recipes()).map((r) => norm(r.title)));
+      ui.dump = lines.map((l) => { if (k === 'todo') return { title: l, on: true }; const x = ideaOf(l, k === 'activity' ? 'Activity' : 'Recipe'); const dup = have.has(norm(x.title)); return { ...x, dup, on: !dup }; });
       ui.sheet = { type: 'dumpreview', k }; return soft();
     }
-    case 'dumpback': ui.sheet = { type: 'dump', k: ui.sheet?.k }; return soft();
+    case 'dumpback': ui.sheet = { type: 'dump', k: ui.sheet?.k, id: ui.sheet?.id }; return soft();
     case 'dumptog': { const x = ui.dump?.[+t.dataset.i]; if (x) x.on = !x.on; return soft([[`[data-act="dumptog"][data-i="${t.dataset.i}"] .cb`, 'jelly']]); }
     case 'dumpsave': {
       if (t.disabled) return;
-      const k = ui.sheet?.k === 'kitchen' ? 'kitchen' : 'todo', xs = (ui.dump || []).filter((x) => x.on);
+      const k = dumpKind(), xs = (ui.dump || []).filter((x) => x.on);
+      if (k === 'tote') {
+        const tt = findRow('storage_totes', ui.sheet?.id);
+        if (tt && !tt.deleted_at && xs.length) {
+          const old = tt.contents ?? null;
+          const merged = mergeContents(old, xs.map((x) => x.title));
+          if (merged.length > 4000) { alert(`Tote ${tt.num} is full. Take something out first.`); return; }
+          updateRow('storage_totes', tt.id, { contents: merged || null });
+          offerUndo(`Added ${plural(xs.length, 'thing')}`, () => updateRow('storage_totes', tt.id, { contents: old }));
+        }
+        ui.dump = null; ui.dumpText = ''; ui.sheet = null;
+        return soft();
+      }
       const made = xs.map((x) => k === 'kitchen'
         ? insertRow('recipes', { title: x.title, ingredients: null, steps: null, source_url: x.url, notes: null })
+        : k === 'activity' ? insertRow('kid_activities', { title: x.title, on_date: null, materials: null, link: x.url, notes: null, done_at: null })
         : insertRow('tasks', { kind: 'task', title: x.title, category: ui.dumpCat, priority: false, active: true, repeat_mode: 'once', every: 1, unit: 'week', due_date: null, done_at: null }));
-      const table = k === 'kitchen' ? 'recipes' : 'tasks';
-      offerUndo(`Added ${plural(made.length, k === 'kitchen' ? 'idea' : 'to-do')}`, () => made.forEach((r) => removeRow(table, r.id)));
+      const table = k === 'kitchen' ? 'recipes' : k === 'activity' ? 'kid_activities' : 'tasks';
+      offerUndo(`Added ${plural(made.length, k === 'todo' ? 'to-do' : 'idea')}`, () => made.forEach((r) => removeRow(table, r.id)));
       ui.dump = null; ui.dumpText = ''; ui.sheet = null;
       return soft();
     }
     case 'close': ui.sheet = null; ui.edit = false; ui.ingrDays = null; return soft();
+    // storage totes
+    case 'tnew': createTote(nextNum(live('storage_totes'))); return;
+    case 'tset': createTote(+t.dataset.n); return;
+    case 'tedit': ui.sheet = { type: 'tote', id }; return soft();
+    case 'tline': {
+      const tt = findRow('storage_totes', id); if (!tt) return;
+      const lines = contentLines(tt.contents);
+      const i = lines.indexOf(t.dataset.v); if (i < 0) return soft();
+      const item = lines[i], old = tt.contents;
+      lines.splice(i, 1);
+      updateRow('storage_totes', id, { contents: lines.join('\n') || null });
+      offerUndo(`Took out ${item}`, () => updateRow('storage_totes', id, { contents: old }));
+      return soft();
+    }
+    case 'tempty': {
+      const tt = findRow('storage_totes', id); if (!tt) return;
+      const old = tt.contents;
+      updateRow('storage_totes', id, { contents: null });
+      offerUndo(`Emptied Tote ${tt.num}`, () => updateRow('storage_totes', id, { contents: old }));
+      return soft();
+    }
+    case 'tdel': {
+      const tt = findRow('storage_totes', id); if (!tt) return;
+      const snap = { ...tt };
+      removeRow('storage_totes', id);
+      offerUndo(`Deleted Tote ${snap.num}`, () => {
+        // The other phone (or this one) may have set up a new tote with this number since.
+        if (live('storage_totes').some((x) => x.num === snap.num && x.id !== snap.id)) { alert(`Tote ${snap.num} is in use now`); return; }
+        restoreRow('storage_totes', snap);
+      });
+      ui.sheet = null;
+      if (location.hash !== '#/storage') location.replace('#/storage'); else soft();
+      return;
+    }
     // kitchen
     case 'loc': ui.loc = t.dataset.loc; ls.set(K.loc, ui.loc); return soft();
     case 'pstat': updateRow('pantry_items', id, { status: t.dataset.s }); return soft([[`[data-act="pstat"][data-id="${id}"][data-s="${t.dataset.s}"]`, 'jelly']]);
@@ -2709,6 +2975,20 @@ $app.addEventListener('change', (e) => {
     updateRow('kid_items', ds.id, { [ds.kf]: v });
     return render({ soft: true, keepFocus: '__none' });
   }
+  if (ds.af && ds.id) {
+    let v = e.target.value;
+    if (ds.af === 'title') { v = v.trim().slice(0, 120); if (!v) return render({ soft: true, keepFocus: '__none' }); }
+    else if (ds.af === 'on_date') v = v || null;
+    else if (ds.af === 'link') v = v.trim().slice(0, 500) || null;
+    else v = v.replace(/\s+$/, '').slice(0, ds.af === 'materials' ? 2000 : 1000) || null;
+    updateRow('kid_activities', ds.id, { [ds.af]: v });
+    return render({ soft: true, keepFocus: '__none' });
+  }
+  if (ds.tf && ds.id) {
+    const v = ds.tf === 'place' ? e.target.value.trim().slice(0, 80) || null : e.target.value.replace(/\s+$/, '').slice(0, 1000) || null;
+    updateRow('storage_totes', ds.id, { [ds.tf]: v });
+    return render({ soft: true, keepFocus: '__none' });
+  }
   if (ds.hf && ds.id) {
     let v = e.target.value;
     if (ds.hf === 'label') { v = v.trim().slice(0, 60); if (!v) return render({ soft: true, keepFocus: '__none' }); }
@@ -2771,7 +3051,10 @@ function syncAddButton(input) {
   const b = input?.form?.querySelector('.add');
   if (b && (input.form.dataset.form === 'gadd' || input.form.dataset.form === 'tadd')) b.classList.toggle('ready', !!input.value.trim());
 }
-$app.addEventListener('input', (e) => { if (e.target.classList.contains('fld')) syncAddButton(e.target); });
+$app.addEventListener('input', (e) => {
+  if (e.target.classList.contains('fld')) syncAddButton(e.target);
+  if (e.target.form?.dataset.form === 'tfind') { ui.findQ = e.target.value; const box = $app.querySelector('#tres'); if (box) box.innerHTML = toteResults(); }
+});
 
 const RIPPLE = '.pday .m,.pri,.add,.chip,.tag,.plus,.opt,.send,.seg > button,.dock a,.hlo button,.clear,.ghost,.tile,.card,.hero.press,.it .nm,.lnk,.pick,.fchip,.skipb,.more,.flag,.qbtn,.months button';
 $app.addEventListener('pointerdown', (e) => {
@@ -2848,7 +3131,8 @@ setInterval(() => { const before = document.documentElement.className; T.apply()
 
 /* ---------- live updates from the other phone ---------- */
 let rtTimer = 0;
-const rt = PREVIEW ? { wake() {}, stop() {} } : startRealtime(TABLES, () => { clearTimeout(rtTimer); rtTimer = setTimeout(pull, 300); });
+// Only tables that exist: listening to one that isn't set up yet could stop live updates for all of them.
+const rt = PREVIEW ? { wake() {}, stop() {} } : startRealtime(TABLES.filter((t) => !state.noTable.includes(t)), () => { clearTimeout(rtTimer); rtTimer = setTimeout(pull, 300); });
 
 /* ---------- layout debug readout (tap Version 5 times, or ?debug=1) ---------- */
 if (Q.get('debug') === '1') ls.set(K.debug, true);

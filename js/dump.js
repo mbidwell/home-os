@@ -34,10 +34,10 @@ export function splitDump(text) {
 }
 
 // A recipe idea: the words become its name; a link is kept with it.
-export function ideaOf(line) {
+export function ideaOf(line, kind = 'Recipe') {
   const m = String(line).match(LINK);
   const url = m ? m[0] : null;
   let title = String(line).replace(LINK, '').replace(/[\s\-–—:|,]+$/, '').replace(/^[\s\-–—:|,]+/, '').trim();
-  if (!title && url) { try { title = `Recipe from ${new URL(url).hostname.replace(/^www\./, '')}`; } catch { title = 'Recipe idea'; } }
+  if (!title && url) { try { title = `${kind} from ${new URL(url).hostname.replace(/^www\./, '')}`; } catch { title = `${kind} idea`; } }
   return { title: (title.charAt(0).toUpperCase() + title.slice(1)).slice(0, 120), url };
 }

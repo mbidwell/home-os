@@ -648,3 +648,13 @@ body { font-variant-numeric: tabular-nums; }
 /* Headings break into even lines. */
 h1, h2, h3, .hero b, .card b { text-wrap: balance; }
 @media (prefers-reduced-motion: reduce) { .list > .it, .tg.flip::after { animation: none !important; } }
+
+/* ---------- v47: storage totes ---------- */
+/* Find it: the words that matched, in the theme's accent (never red). */
+mark { background: color-mix(in srgb, var(--acc) 38%, transparent); color: inherit; border-radius: 4px; padding: 0 1px; }
+/* "Tote 7" in the header opens its place and notes. */
+.hd h1 .tname { font: inherit; letter-spacing: inherit; text-align: left; min-height: 44px; display: inline-flex; align-items: flex-start; }
+.tplace .v { display: inline-flex; align-items: center; gap: 4px; text-align: right; }
+.tplace .v svg.i { width: 18px; height: 18px; flex: none; }
+/* The add box on a tote takes several lines (dictation). */
+.qa textarea.fld { font: inherit; font-size: 17px; line-height: 1.3; padding: 15px 16px; resize: none; }

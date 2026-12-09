@@ -504,6 +504,73 @@ begin
   end if;
 end $$;
 
+-- 13. Kids activities: ideas, a day for each, and the materials they need (one per line).
+create table if not exists public.kid_activities (
+  id         uuid primary key default gen_random_uuid(),
+  title      text not null check (char_length(btrim(title)) between 1 and 120),
+  on_date    date,                                                       -- empty = still an idea
+  materials  text check (materials is null or char_length(materials) <= 2000),
+  link       text check (link is null or char_length(link) <= 500),
+  notes      text check (notes is null or char_length(notes) <= 1000),
+  done_at    timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  deleted_at timestamptz
+);
+do $$
+begin
+  alter table public.kid_activities enable row level security;
+  create or replace trigger kid_activities_touch before update on public.kid_activities for each row execute function public.touch_updated_at();
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'kid_activities' and policyname = 'members read') then
+    create policy "members read" on public.kid_activities for select to authenticated using (public.is_household_member());
+  end if;
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'kid_activities' and policyname = 'members add') then
+    create policy "members add" on public.kid_activities for insert to authenticated with check (public.is_household_member());
+  end if;
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'kid_activities' and policyname = 'members edit') then
+    create policy "members edit" on public.kid_activities for update to authenticated using (public.is_household_member()) with check (public.is_household_member());
+  end if;
+  revoke all on public.kid_activities from anon;
+  grant select, insert, update on public.kid_activities to authenticated;
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
+     and not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'kid_activities') then
+    alter publication supabase_realtime add table public.kid_activities;
+  end if;
+end $$;
+
+-- 14. Storage totes: a numbered tote, where it lives, and what is inside (one item per line).
+create table if not exists public.storage_totes (
+  id         uuid primary key default gen_random_uuid(),
+  num        int not null check (num between 1 and 999),
+  place      text check (place is null or char_length(place) <= 80),
+  contents   text check (contents is null or char_length(contents) <= 4000),
+  notes      text check (notes is null or char_length(notes) <= 1000),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  deleted_at timestamptz
+);
+create unique index if not exists storage_totes_num_live on public.storage_totes (num) where deleted_at is null;
+do $$
+begin
+  alter table public.storage_totes enable row level security;
+  create or replace trigger storage_totes_touch before update on public.storage_totes for each row execute function public.touch_updated_at();
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'storage_totes' and policyname = 'members read') then
+    create policy "members read" on public.storage_totes for select to authenticated using (public.is_household_member());
+  end if;
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'storage_totes' and policyname = 'members add') then
+    create policy "members add" on public.storage_totes for insert to authenticated with check (public.is_household_member());
+  end if;
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'storage_totes' and policyname = 'members edit') then
+    create policy "members edit" on public.storage_totes for update to authenticated using (public.is_household_member()) with check (public.is_household_member());
+  end if;
+  revoke all on public.storage_totes from anon;
+  grant select, insert, update on public.storage_totes to authenticated;
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
+     and not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'storage_totes') then
+    alter publication supabase_realtime add table public.storage_totes;
+  end if;
+end $$;
+
 -- 8. Calendar sync every 30 minutes (after deploying the calendar-sync function).
 --    Replace PROJECT-REF with your project's ref (the part before .supabase.co).
 --

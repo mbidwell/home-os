@@ -54,7 +54,13 @@ const SCREENS = [
   ['kids', 'preview=kids'],
   ['events', 'preview=events'],
   ['house', 'preview=house'],
+  ['storage', 'preview=storage'],
+  ['storage-find', 'preview=storage&find=lights'],
+  ['tote', 'preview=tote&tote=1'],
+  ['tote-new', 'preview=tote&tote=12'],
   // Stress-test days
+  ['kids-before-setup', 'preview=kids&noact=1'],
+  ['settings-before-storage', 'preview=settings&notote=1'],
   ['stress-calerr', 'preview=home&calerr=1'],
   ['stress-night-shift', 'preview=home&shift=night&clock=15:00'],
   ['stress-post-call', 'preview=home&shift=post&clock=10:00'],
@@ -62,7 +68,7 @@ const SCREENS = [
   ['stress-sunday-reset', 'preview=reset&day=2026-12-06'],
 ];
 const SHEETS = ['addfrom', 'gitem', 'pitem', 'chore', 'task', 'kid', 'activation', 'nap', 'meal', 'recipe', 'ingr', 'ai', 'paste', 'planpaste',
-  'routine', 'sayall', 'sayreview', 'fitweek', 'house', 'plan', 'addcal', 'staple', 'dump', 'dumpk', 'dumpreview'];
+  'routine', 'sayall', 'sayreview', 'fitweek', 'house', 'plan', 'addcal', 'staple', 'dump', 'dumpk', 'dumpreview', 'activity', 'tote'];
 const CASES = [
   ...SCREENS.map(([n, q]) => [n, q]),
   ...SHEETS.map((s) => [`sheet:${s}`, `preview=home&msheet=${s}${s === 'addfrom' ? '&sheet=staples' : ''}${s === 'house' ? '' : ''}`]),

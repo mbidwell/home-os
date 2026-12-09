@@ -29,4 +29,5 @@ test('recipe ideas keep their link', () => {
   assert.deepEqual(ideaOf('Lemon pasta from Sarah'), { title: 'Lemon pasta from Sarah', url: null });
   assert.deepEqual(ideaOf('sheet pan gnocchi - https://www.example.com/recipes/gnocchi'), { title: 'Sheet pan gnocchi', url: 'https://www.example.com/recipes/gnocchi' });
   assert.deepEqual(ideaOf('https://www.instagram.com/reel/abc123/'), { title: 'Recipe from instagram.com', url: 'https://www.instagram.com/reel/abc123/' });
+  assert.equal(ideaOf('https://www.pinterest.com/pin/1/', 'Activity').title, 'Activity from pinterest.com');
 });
