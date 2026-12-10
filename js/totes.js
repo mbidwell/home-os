@@ -52,3 +52,27 @@ export function parseToteHash(hash) {
   const n = Number(m[1]);
   return n >= 1 && n <= 999 ? n : null;
 }
+
+// "Ask Claude": the text copied for the Claude app. Totes and kitchen stock only, no names.
+const PLACE = { fridge: 'Fridge', freezer: 'Freezer', garage: 'Garage freezer', pantry: 'Pantry' };
+const STOCK = { have: '', low: ' (low)', out: ' (out)' };
+export function askPrompt({ totes = [], pantry = [], question = '' }) {
+  const q = String(question || '').trim();
+  const lines = ['Help me find something at home. Answer in one or two short sentences: which tote or spot, and where it is. If it isn\'t listed, say so and suggest the closest match.', ''];
+  const t = totes.filter((x) => !x.deleted_at).sort((a, b) => a.num - b.num);
+  lines.push('STORAGE TOTES');
+  if (!t.length) lines.push('(none yet)');
+  for (const x of t) {
+    lines.push(`Tote ${x.num}${x.place ? ` — ${x.place}` : ''}: ${contentLines(x.contents).join(', ') || 'empty'}${x.notes ? ` (notes: ${x.notes.replace(/\s+/g, ' ').trim()})` : ''}`);
+  }
+  const p = pantry.filter((x) => !x.deleted_at);
+  if (p.length) {
+    lines.push('', 'KITCHEN');
+    for (const loc of Object.keys(PLACE)) {
+      const items = p.filter((x) => (x.location || 'pantry') === loc);
+      if (items.length) lines.push(`${PLACE[loc]}: ${items.map((x) => x.name + (STOCK[x.status] || '')).join(', ')}`);
+    }
+  }
+  lines.push('', `QUESTION: ${q || '(type your question here)'}`);
+  return lines.join('\n');
+}

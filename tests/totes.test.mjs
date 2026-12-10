@@ -1,7 +1,7 @@
 // Run: node --test tests/totes.test.mjs   (sample text is made up)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { nextNum, mergeContents, contentLines, findTotes, parseToteHash } from '../js/totes.js';
+import { nextNum, mergeContents, contentLines, findTotes, parseToteHash, askPrompt } from '../js/totes.js';
 
 const T = [
   { id: 'a', num: 7, place: 'Garage shelf', contents: 'Christmas lights\nTree skirt', notes: null, deleted_at: null },
@@ -66,4 +66,18 @@ test('parseToteHash reads 1-999 only', () => {
   assert.equal(parseToteHash('#/tote/1000'), null);
   assert.equal(parseToteHash('#/tote/abc'), null);
   assert.equal(parseToteHash('#/storage'), null);
+});
+
+test('askPrompt lists live totes in order, kitchen by place, and the question', () => {
+  const s = askPrompt({
+    totes: [{ num: 3, place: 'Attic', contents: 'Tree skirt' }, { num: 1, place: 'Garage, top shelf', contents: 'Christmas lights\nWreath' }, { num: 2, contents: null, deleted_at: 'x' }],
+    pantry: [{ name: 'Peas', location: 'freezer', status: 'low' }, { name: 'Rice', location: 'pantry', status: 'have' }],
+    question: '  where are the lights? ',
+  });
+  assert.ok(s.indexOf('Tote 1 — Garage, top shelf: Christmas lights, Wreath') < s.indexOf('Tote 3 — Attic: Tree skirt'));
+  assert.ok(!s.includes('Tote 2'));
+  assert.ok(s.includes('Freezer: Peas (low)'));
+  assert.ok(s.includes('Pantry: Rice'));
+  assert.ok(s.endsWith('QUESTION: where are the lights?'));
+  assert.ok(askPrompt({}).includes('(none yet)'));
 });

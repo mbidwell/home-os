@@ -11,9 +11,9 @@ import * as R from './routines.js';
 import { parseStock } from './stock.js';
 import { splitDump, ideaOf } from './dump.js';
 import { materialsOf, materialsNeeded } from './activities.js';
-import { nextNum, mergeContents, contentLines, findTotes, parseToteHash } from './totes.js';
+import { nextNum, mergeContents, contentLines, findTotes, parseToteHash, askPrompt } from './totes.js';
 
-const VERSION = '48';
+const VERSION = '49';
 const T = window.homeosTheme;
 const Q = new URLSearchParams(location.search);
 const PREVIEW = T.isPreview ? Q.get('preview') : null; // local screenshots only
@@ -1192,6 +1192,8 @@ function storageView() {
     <form class="qa slim rise" data-form="tfind" role="search" autocomplete="off"><div class="row"><input class="fld" name="q" type="text" value="${esc(ui.findQ || '')}" placeholder="Find it" enterkeyhint="search" maxlength="80" autocapitalize="off" spellcheck="false" aria-label="Find it"></div></form>
     <div id="tres" class="rise d1" aria-live="polite">${toteResults()}</div>
     <button class="more press rise d2" data-act="tnew">+ New tote</button>
+    <button class="ghost press rise d2" data-act="askclaude" style="margin-top:18px">${ic('copy')}Ask Claude</button>
+    <p class="upd">Copies your totes and kitchen list, then opens Claude. Paste and send.</p>
   </main>
   ${dock('settings')}`;
 }
@@ -2652,6 +2654,16 @@ $app.addEventListener('click', (e) => {
     case 'close': ui.sheet = null; ui.edit = false; ui.ingrDays = null; return soft();
     // storage totes
     case 'tnew': createTote(nextNum(live('storage_totes'))); return;
+    case 'askclaude': {
+      // Copy first, inside the tap, then open Claude. Nothing personal goes in the link.
+      const q = $app.querySelector('[data-form="tfind"] [name="q"]')?.value || ui.findQ || '';
+      const text = askPrompt({ totes: live('storage_totes'), pantry: live('pantry_items'), question: q });
+      const ok = () => { t.classList.add('jelly'); t.innerHTML = `${ic('check')}Copied. Paste it in Claude`; };
+      if (!navigator.clipboard?.writeText) { prompt('Copy this, then paste it in Claude:', text); return; }
+      navigator.clipboard.writeText(text).then(ok, () => prompt('Copy this, then paste it in Claude:', text));
+      if (!PREVIEW) window.open('https://claude.ai/new', '_blank', 'noopener');
+      return;
+    }
     case 'tset': createTote(+t.dataset.n); return;
     case 'tedit': ui.sheet = { type: 'tote', id }; return soft();
     case 'tline': {
