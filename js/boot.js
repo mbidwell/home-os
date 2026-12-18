@@ -3,8 +3,8 @@
 (function () {
   var K_THEME = 'homeos-theme';
   var K_DIM = 'homeos-dim';
-  var CLASSES = { night: 't-night', blush: 't-cozy t-blush', roast: 't-cozy t-roast' };
-  var BAR = { night: '#272D3F', dim: '#1C2030', blush: '#FBEFF1', roast: '#4A3F38' };
+  var CLASSES = { night: 't-night', blush: 't-cozy t-blush', roast: 't-cozy t-roast', bloom: 't-bloom', horizon: 't-horizon', summit: 't-summit', solar: 't-solar', saffron: 't-cozy t-saffron', glacier: 't-cozy t-glacier' };
+  var BAR = { night: '#272D3F', dim: '#1C2030', blush: '#FBEFF1', roast: '#4A3F38', bloom: '#082856', horizon: '#281710', summit: '#2C3548', solar: '#121214', saffron: '#ECEAE6', glacier: '#DCEEEF' };
   // Home screen icon per theme. iPhone reads it once, when the app is added to the home screen.
   var ICON = { night: 'icons/apple-touch-icon.png?v=3', blush: 'icons/apple-touch-icon-blush.png?v=1', roast: 'icons/apple-touch-icon-roast.png?v=2' };
 
@@ -48,7 +48,7 @@
     var m = document.querySelector('meta[name="theme-color"]');
     if (m) m.setAttribute('content', BAR[s.dimmed ? 'dim' : s.theme]);
     var i = document.querySelector('link[rel="apple-touch-icon"]');
-    if (i) i.setAttribute('href', ICON[s.theme]);
+    if (i) i.setAttribute('href', ICON[s.theme] || ICON.night);
     return s;
   }
 

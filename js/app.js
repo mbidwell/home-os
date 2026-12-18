@@ -13,7 +13,7 @@ import { splitDump, ideaOf } from './dump.js';
 import { materialsOf, materialsNeeded } from './activities.js';
 import { nextNum, mergeContents, contentLines, findTotes, parseToteHash, askPrompt } from './totes.js';
 
-const VERSION = '50';
+const VERSION = '51';
 const T = window.homeosTheme;
 const Q = new URLSearchParams(location.search);
 const PREVIEW = T.isPreview ? Q.get('preview') : null; // local screenshots only
@@ -266,10 +266,16 @@ const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 const THEMES = {
   blush: { name: 'Blush', group: 'Cozy', long: 'Cozy, blush and plum', sw: ['#FBEFF1', '#4A2141', '#EE9CB7'] },
   roast: { name: 'Roast', group: 'Cozy', long: 'Cozy, hojicha and oat', sw: ['#4A3F38', '#D9D1C3', '#00DDE8'] },
-  night: { name: 'Night Shift', group: 'Dense', long: 'Night Shift', sw: ['#272D3F', '#DDD8CB', '#1FE6A0'] }
+  night: { name: 'Night Shift', group: 'Dense', long: 'Night Shift', sw: ['#272D3F', '#DDD8CB', '#1FE6A0'] },
+  bloom: { name: 'Bloom', group: 'Dense', long: 'Navy and mist', sw: ['#082856', '#D4DCE9', '#0864E6'] },
+  horizon: { name: 'Horizon', group: 'Dense', long: 'Cocoa and sand', sw: ['#281710', '#E2D0C1', '#19D3C5'] },
+  summit: { name: 'Summit', group: 'Dense', long: 'Storm and sky', sw: ['#2C3548', '#D5E0E9', '#FFD23F'] },
+  solar: { name: 'Solar', group: 'Dense', long: 'Onyx and silver', sw: ['#121214', '#D1D4D9', '#FF5A1F'] },
+  saffron: { name: 'Saffron', group: 'Cozy', long: 'Porcelain and onyx', sw: ['#ECEAE6', '#16181D', '#F2A23A'] },
+  glacier: { name: 'Glacier', group: 'Cozy', long: 'Frost and fjord', sw: ['#DCEEEF', '#1F2E3D', '#FFB020'] }
 };
 const swatch = (a) => `<span class="sw" aria-hidden="true">${a.map((c) => `<i style="background:${c}"></i>`).join('')}</span>`;
-const cozy = () => T.apply().theme !== 'night';
+const cozy = () => THEMES[T.apply().theme]?.group === 'Cozy';
 
 const myId = () => api.getSession()?.user?.id;
 const profileOf = (id) => state.profiles.find((p) => p.user_id === id);
@@ -2279,7 +2285,7 @@ function settingsView() {
     </div>
     <p class="gt">Theme</p>
     <div class="grp rise d1">
-      <div class="tiles" role="radiogroup" aria-label="Theme">${tile('blush')}${tile('roast')}${tile('night')}</div>
+      <div class="tiles" role="radiogroup" aria-label="Theme">${Object.keys(THEMES).map(tile).join('')}</div>
       ${th.theme === 'night' ? `<button class="fl swr" role="switch" aria-checked="${th.dimOn}" data-act="dim">Dim 10 PM to 6 AM<span class="tg" aria-hidden="true"></span></button>` : ''}
     </div>
     <p class="gt">Day</p>

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Screen check: opens every screen and sheet in all four themes (local preview, sample data, no network)
+// Screen check: opens every screen and sheet in every theme (local preview, sample data, no network)
 // and fails on script errors, blank screens, tap targets under 44px, and UI animations over 300ms.
 // Usage: node tools/screencheck.mjs [--shots] [--only=home,grocery]
 // Needs the local server: python3 -m http.server 8765 --bind 127.0.0.1 --directory ~/code
@@ -36,6 +36,12 @@ const THEMES = [
   ['dim', 'theme=night&clock=22:40'],
   ['blush', 'theme=blush&clock=7:41'],
   ['roast', 'theme=roast&clock=7:41'],
+  ['bloom', 'theme=bloom&clock=7:41'],
+  ['horizon', 'theme=horizon&clock=7:41'],
+  ['summit', 'theme=summit&clock=7:41'],
+  ['solar', 'theme=solar&clock=7:41'],
+  ['saffron', 'theme=saffron&clock=7:41'],
+  ['glacier', 'theme=glacier&clock=7:41'],
 ];
 const SCREENS = [
   ['signin', 'preview=signin'],
@@ -228,5 +234,5 @@ list('Blank screens', fails.blank);
 list(`Tap targets under ${MIN_TAP}px`, [...small.entries()].map(([k, s]) => `${s.w}x${s.h}  ${k}  (${[...s.where].slice(0, 4).join(', ')}${s.where.size > 4 ? ` +${s.where.size - 4}` : ''})`));
 list(`Animations over ${MAX_ANIM}ms`, [...anim.entries()].map(([k, a]) => `${a.ms}ms  ${k}  (${[...a.where].slice(0, 4).join(', ')}${a.where.size > 4 ? ` +${a.where.size - 4}` : ''})`));
 const bad = fails.error.length + fails.blank.length + small.size + anim.size;
-console.log(bad ? `\nFAIL: ${bad} problem(s).` : '\nPASS: every screen and sheet, all four themes.');
+console.log(bad ? `\nFAIL: ${bad} problem(s).` : `\nPASS: every screen and sheet, all ${THEMES.length} themes.`);
 process.exit(bad ? 1 : 0);

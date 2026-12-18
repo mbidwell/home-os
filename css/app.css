@@ -35,6 +35,50 @@
   color-scheme: dark;
 }
 
+/* v51 palettes: a dark or light base, one neutral, one bright accent (60/30/10) */
+.t-bloom {
+  --bg:#082856; --s1:#173561; --s2:#24406A; --ink:#DCE4EF; --ink2:#A1AFC4;
+  --hero:#D4DCE9; --hero-ink:#082856; --hero-ink2:#476084;
+  --acc:#0864E6; --on-acc:#FFFFFF; --ok:#8FD3B6; --err:#FF7A6B;
+  --line:rgba(220,228,239,0.11); --sh:0 18px 40px rgba(3,16,34,0.55); --sh-soft:0 8px 22px rgba(3,16,34,0.4);
+  color-scheme: dark;
+}
+.t-horizon {
+  --bg:#281710; --s1:#36251D; --s2:#413028; --ink:#EAD8C8; --ink2:#AC9A8D;
+  --hero:#E2D0C1; --hero-ink:#281710; --hero-ink2:#67564C;
+  --acc:#19D3C5; --on-acc:#04201E; --ok:#8FD3B6; --err:#FF7A6B;
+  --line:rgba(234,216,200,0.11); --sh:0 18px 40px rgba(16,9,6,0.55); --sh-soft:0 8px 22px rgba(16,9,6,0.4);
+  color-scheme: dark;
+}
+.t-summit {
+  --bg:#2C3548; --s1:#384154; --s2:#434C5E; --ink:#DCE7F0; --ink2:#B5C0CB;
+  --hero:#D5E0E9; --hero-ink:#2C3548; --hero-ink2:#586172;
+  --acc:#FFD23F; --on-acc:#262009; --ok:#8FD3B6; --err:#FF7A6B;
+  --line:rgba(220,231,240,0.11); --sh:0 18px 40px rgba(18,21,29,0.55); --sh-soft:0 8px 22px rgba(18,21,29,0.4);
+  color-scheme: dark;
+}
+.t-solar {
+  --bg:#121214; --s1:#202022; --s2:#2C2C2F; --ink:#D9DCE1; --ink2:#999B9F;
+  --hero:#D1D4D9; --hero-ink:#121214; --hero-ink2:#595A5D;
+  --acc:#FF5A1F; --on-acc:#260E05; --ok:#8FD3B6; --err:#FF5C7A;
+  --line:rgba(217,220,225,0.11); --sh:0 18px 40px rgba(7,7,8,0.55); --sh-soft:0 8px 22px rgba(7,7,8,0.4);
+  color-scheme: dark;
+}
+.t-saffron {
+  --bg:#ECEAE6; --s1:#F7F7F5; --s2:#DDDBD8; --ink:#16181D; --ink2:#5A5B5D;
+  --hero:#16181D; --hero-ink:#ECEAE6; --hero-ink2:#B6B6B4;
+  --acc:#F2A23A; --on-acc:#241809; --ok:#3F7F5A; --err:#C2343F;
+  --line:rgba(22,24,29,0.11); --sh:0 18px 40px rgba(22,24,29,0.16); --sh-soft:0 8px 22px rgba(22,24,29,0.08);
+  color-scheme: light;
+}
+.t-glacier {
+  --bg:#DCEEEF; --s1:#F1F8F9; --s2:#CFE1E3; --ink:#1F2E3D; --ink2:#52626D;
+  --hero:#1F2E3D; --hero-ink:#DCEEEF; --hero-ink2:#ADBEC2;
+  --acc:#FFB020; --on-acc:#261A05; --ok:#3F7F5A; --err:#C2343F;
+  --line:rgba(31,46,61,0.11); --sh:0 18px 40px rgba(31,46,61,0.16); --sh-soft:0 8px 22px rgba(31,46,61,0.08);
+  color-scheme: light;
+}
+
 /* ---------- layout: CSS only, no JS height math ---------- */
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); }
@@ -690,3 +734,10 @@ mark { background: color-mix(in srgb, var(--acc) 38%, transparent); color: inher
 @media (prefers-reduced-motion: reduce) { .acch svg.i { transition: none; } }
 .seg.sm.actwho { max-width: none; display: flex; }
 .seg.sm.actwho > * { flex: 1; display: inline-flex; align-items: center; justify-content: center; }
+
+/* v51: list lines start at the text, not under the checkbox (28px box + 12px gap = 40px) */
+.it + .it:has(> .cb:first-child) { border-top-color: transparent; background: linear-gradient(var(--line), var(--line)) 40px 0 / calc(100% - 40px) 1px no-repeat; }
+/* v51: nested corners share a center: inner radius = outer − padding, never under half the outer */
+.seg > * { border-radius: 13px; }          /* 18 − 5 */
+.seg.sm > * { border-radius: 10px; }       /* 14 − 4 */
+.qa:not(.slim) .fld, .qa:not(.slim) .add { border-radius: 13px; } /* 26 − 14 = 12, floor 13 */
