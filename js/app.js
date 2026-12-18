@@ -13,7 +13,7 @@ import { splitDump, ideaOf } from './dump.js';
 import { materialsOf, materialsNeeded } from './activities.js';
 import { nextNum, mergeContents, contentLines, findTotes, parseToteHash, askPrompt } from './totes.js';
 
-const VERSION = '49';
+const VERSION = '50';
 const T = window.homeosTheme;
 const Q = new URLSearchParams(location.search);
 const PREVIEW = T.isPreview ? Q.get('preview') : null; // local screenshots only
@@ -218,6 +218,9 @@ if (PREVIEW) {
   if (Q.get('preview') === 'kitchen') state.rows.grocery_items = state.rows.grocery_items.filter((g) => g.name !== 'Eggs');
   // Screen check (tools/screencheck.mjs): any sheet by type, with &sid= or the first sample row.
   if (ui.sheet && Q.get('sid')) ui.sheet.id = Q.get('sid');
+  if (/^act[ctg]$/.test(Q.get('msheet') || '')) { const k = Q.get('msheet')[3]; ui.sheet = { type: 'act', k, id: (k === 'g' ? state.rows.grocery_items[0] : state.rows.tasks.find((x) => (k === 'c') === (x.kind === 'chore')))?.id }; }
+  if (Q.get('rq')) ui.rq = Q.get('rq');
+  if (Q.get('rchip')) ui.rchip = Q.get('rchip');
   const firstOf = { gitem: 'grocery_items', pitem: 'pantry_items', house: 'house_info', chore: 'tasks', task: 'tasks', kid: 'kid_items', routine: 'routines', recipe: 'recipes', staple: 'staples', activity: 'kid_activities', tote: 'storage_totes' };
   if (ui.sheet && !ui.sheet.id && firstOf[ui.sheet.type]) ui.sheet.id = state.rows[firstOf[ui.sheet.type]][0]?.id;
   if (ui.sheet && !ui.sheet.date) ui.sheet.date = today;
@@ -623,7 +626,7 @@ function groceryRow(g) {
   const done = !!g.checked_at;
   return `<div class="it${done ? ' done' : ''}">${cbx(done, g.id)}
     <button class="nm" data-act="gitem" data-id="${g.id}">${esc(g.name)}${g.note ? `<small>${esc(g.note)}</small>` : ''}</button>
-    ${!done && !g.store ? `<button class="tag press" data-act="gitem" data-id="${g.id}">Tag store</button>` : ''}</div>`;
+    ${!done && !g.store ? `<button class="tag press" data-act="gitem" data-direct="1" data-id="${g.id}">Tag store</button>` : ''}</div>`;
 }
 
 // Store mode: the aisle each item is in, using its Costco-list category as a hint.
@@ -631,15 +634,16 @@ const aisleFor = (g) => A.aisleOf(g.name, live('staples').find((x) => norm(x.nam
 const byAisle = (a, b) => (A.aisleRank(aisleFor(a)) - A.aisleRank(aisleFor(b))) || a.name.localeCompare(b.name);
 function groceryView() {
   const open = groceryOpen(), done = groceryDone();
-  const counts = [['all', 'All', open.length], ...STORES.map(([k, l]) => [k, l, open.filter((g) => g.store === k).length]), ['none', 'No store', open.filter((g) => !g.store).length]];
-  const pick = counts.some(([k, , n]) => k === ui.gstore && (n || k === 'all')) ? ui.gstore : 'all';
-  const storeChips = open.length ? `<div class="fchips rise">${counts.filter(([k, , n]) => k === 'all' || n).map(([k, l, n]) => `<button class="fchip press${pick === k ? ' on' : ''}" data-act="gstorepick" data-v="${k}">${k === 'all' ? l : `${l} · ${n}`}</button>`).join('')}</div>` : '';
-  let groups;
-  if (pick === 'all') groups = [[null, 'Unsorted'], ...STORES].map(([k, label]) => [label, open.filter((g) => (g.store || null) === k).sort(byAisle)]).filter(([, items]) => items.length);
-  else {
-    const here = open.filter((g) => (pick === 'none' ? !g.store : g.store === pick));
-    groups = A.AISLES.map((a) => [a, here.filter((g) => aisleFor(g) === a).sort((x, y) => x.name.localeCompare(y.name))]).filter(([, items]) => items.length);
-  }
+  const groups = [['none', 'No store yet'], ...STORES].map(([k, label]) => [k, label, open.filter((g) => (k === 'none' ? !g.store : g.store === k))]).filter(([, , items]) => items.length);
+  const openKey = groups.some(([k]) => k === ui.gstore) ? ui.gstore : ui.gstore === 'closed' ? null : groups[0]?.[0];
+  const body = (k, items) => {
+    const byA = A.AISLES.map((a) => [a, items.filter((g) => aisleFor(g) === a).sort((x, y) => x.name.localeCompare(y.name))]).filter(([, its]) => its.length);
+    return byA.length > 1 ? byA.map(([a, its]) => `<p class="aisle">${esc(a)}</p><div class="list instore">${its.map(groceryRow).join('')}</div>`).join('') : `<div class="list instore">${items.sort(byAisle).map(groceryRow).join('')}</div>`;
+  };
+  const acc = groups.map(([k, label, items]) => {
+    const on = k === openKey;
+    return `<section class="acc${on ? ' on' : ''}"><button class="acch press" data-act="gacc" data-v="${k}" aria-expanded="${on}" aria-controls="acc-${k}"><b>${esc(label)}</b><span class="n">${items.length}</span>${ic('chev')}</button>${on ? `<div class="accb" id="acc-${k}">${body(k, items)}</div>` : ''}</section>`;
+  }).join('');
   return `${header(open.length ? `${open.length} to get` : 'All set', 'Grocery')}
   <main>
     <form class="qa rise" data-form="gadd" autocomplete="off">
@@ -648,8 +652,7 @@ function groceryView() {
       <div class="chips"><button type="button" class="chip press" data-act="addfrom" data-tab="staples">${ic('star')}Staples</button><button type="button" class="chip press" data-act="addfrom" data-tab="costco">${ic('bag')}Buy at Costco</button></div>
     </form>
     ${!open.length && !done.length ? `<p class="empty">Nothing on the list. Add things as you think of them, or tap Staples.</p>` : ''}
-    ${storeChips}
-    ${groups.map(([label, items]) => `${sec(label, items.length)}<div class="list${pick !== 'all' ? ' instore' : ''}">${items.map(groceryRow).join('')}</div>`).join('')}
+    ${acc ? `<div class="accs rise d1">${acc}</div>` : ''}
     ${done.length ? `<div class="sec"><b>Got it</b><button class="clear press" data-act="gclear">Clear ${done.length}</button></div><div class="list">${done.map(groceryRow).join('')}</div>` : ''}
   </main>
   ${dock('grocery')}`;
@@ -830,6 +833,7 @@ function recipesView() {
   const isIdea = (r) => !ingCount(r) && !String(r.steps || '').trim();
   const ideas = rs.filter(isIdea), full = rs.filter((r) => !isIdea(r));
   const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+  const RCHIPS = [['all', 'All'], ['fav', 'Starred'], ['quick', 'Quick'], ['kids', 'Kids like it'], ['ideas', 'Ideas']];
   const row = (r) => { const n = ingCount(r); return `<div class="it"><button class="nm" data-act="ritem" data-id="${r.id}">${esc(r.title)}<small>${[tagLine(r), n ? plural(n, 'ingredient') : isIdea(r) ? (r.source_url ? `Idea · ${esc(host(r.source_url))}` : 'Idea, no recipe yet') : 'No ingredients yet', isIdea(r) ? '' : hadLine(r)].filter(Boolean).join(' · ')}</small></button>${star(r)}</div>`; };
   return `${header(rs.length ? plural(rs.length, 'recipe') : 'Recipe box', 'Recipes')}
   <main>
@@ -839,13 +843,23 @@ function recipesView() {
       <button class="add press" type="submit" aria-label="Add">${ic('plus')}</button></div></form>
     <button class="more press rise d1" data-act="pasteopen">${ic('copy')}Paste a whole recipe</button>
     <button class="more press rise d1" data-act="dumpopen" data-k="kitchen">${ic('mic')}Brain dump recipe ideas</button>
-    ${ideas.length ? `${sec('Ideas', ideas.length)}<div class="list rise d1">${ideas.map(row).join('')}</div>` : ''}
-    ${full.length ? `${ideas.length ? sec('Recipes', full.length) : ''}<div class="list rise d1">${full.map(row).join('')}</div>` : ''}
+    ${rs.length > 3 ? `<form class="qa slim rise d1 rsearch" data-form="rfind" role="search" autocomplete="off"><label class="lbl" for="rq">Search recipes</label><div class="row"><input class="fld" id="rq" name="q" type="search" value="${esc(ui.rq || '')}" placeholder="Name or ingredient" enterkeyhint="search" maxlength="60" autocapitalize="off" spellcheck="false"></div></form>
+    <div class="fchips rise d1" role="group" aria-label="Filter recipes">${RCHIPS.map(([k, l]) => `<button class="fchip press${(ui.rchip || 'all') === k ? ' on' : ''}" data-act="rchip" data-v="${k}" aria-pressed="${(ui.rchip || 'all') === k}">${(ui.rchip || 'all') === k ? ic('check') : ''}${l}</button>`).join('')}</div>` : ''}
+    <div id="rres">${recipeResults(ideas, full, row)}</div>
     ${rs.length ? '' : '<p class="empty">No recipes yet. Add one by name, paste a whole recipe, or brain dump ideas and fill them in later.</p>'}
   </main>
   ${dock('kitchen')}`;
 }
 
+// The recipe list under the search box: filtered by the chip and the typed words (name or ingredients).
+function recipeResults(ideas, full, row) {
+  const q = norm(ui.rq || ''), c = ui.rchip || 'all';
+  const ok = (r) => (!q || norm(`${r.title} ${r.ingredients || ''}`).includes(q))
+    && (c === 'all' || (c === 'fav' && r.favorite) || (c === 'quick' && r.quick) || (c === 'kids' && r.kid_friendly) || (c === 'ideas' && ideas.includes(r)));
+  const i2 = ideas.filter(ok), f2 = full.filter(ok);
+  if ((q || c !== 'all') && !i2.length && !f2.length) return `<p class="empty">No recipes match. Try fewer words, or tap All.</p>`;
+  return `${i2.length ? `${sec('Ideas', i2.length)}<div class="list rise d1">${i2.map(row).join('')}</div>` : ''}${f2.length ? `${i2.length ? sec('Recipes', f2.length) : ''}<div class="list rise d1">${f2.map(row).join('')}</div>` : ''}`;
+}
 const WANTS = ['Lighter', 'Comfort food', 'Quick', 'Pasta', 'Chicken', 'Mexican', 'Asian', 'Soup', 'Kid favorite', 'Something new'];
 function mealSheet(slot) {
   const [date, meal] = String(slot).split(':');
@@ -894,7 +908,7 @@ function recipeSheet(r) {
       <textarea class="ta" data-rf="steps" data-id="${r.id}" rows="7" placeholder="One step per line">${esc(r.steps || '')}</textarea>
       ${sec('Notes')}
       <textarea class="ta" data-rf="notes" data-id="${r.id}" rows="2" placeholder="Optional">${esc(r.notes || '')}</textarea>
-      <button class="ghost press" data-act="rdel" data-id="${r.id}" style="margin-top:14px">Delete recipe</button>
+      <button class="ghost press hold del" data-act="rdel" data-id="${r.id}" style="margin-top:14px">Hold to delete recipe</button>
     </div>`;
 }
 
@@ -1050,6 +1064,12 @@ const userName = (id) => { const n = (profileOf(id)?.display_name || '').trim();
 const whoKey = (t) => (!t.assignee ? 'either' : t.assignee === myId() ? 'me' : 'partner');
 const whoInitial = (t) => (!t.assignee ? 'E' : (userName(t.assignee)[0] || '?').toUpperCase());
 const whoLine = (t) => (!t.assignee ? 'Either' : userName(t.assignee));
+// Whose it is: an initial in a circle. Yours gets an accent ring, so it doesn't rely on color alone.
+const WHO_GROUP = { either: ['E', 'Either of you'], both: ['B', 'Both of you'], kids: ['K', 'Kids'], family: ['F', 'Family'] };
+function avatar(who) {
+  const [i, label] = WHO_GROUP[who] || [(userName(who)[0] || '?').toUpperCase(), who === myId() ? 'You' : userName(who)];
+  return `<span class="who${who && who === myId() ? ' me' : ''}" role="img" aria-label="For ${esc(label)}" title="${esc(label)}">${esc(i)}</span>`;
+}
 const passWho = (t) => ui.who === 'all' || whoKey(t) === ui.who;
 const missed = (today) => choresAll().filter((c) => c.active && S.isOverdue(c, today));
 const TASK_LISTS = ['House', 'Kids', 'Errands'];
@@ -1153,7 +1173,7 @@ function houseSheet(r) {
   if (!r || r.deleted_at) return '';
   return `<h2><input class="ttl" data-hf="label" data-id="${r.id}" value="${esc(r.label)}" maxlength="60" aria-label="Name" enterkeyhint="done"><button class="lnk" data-act="close">Done</button></h2>
     <div class="scroll"><textarea class="ta" data-hf="value" data-id="${r.id}" rows="5" placeholder="Where it is, size, model, notes…">${esc(r.value || '')}</textarea>
-    <button class="ghost press" data-act="hidel" data-id="${r.id}" style="margin-top:14px">Delete</button></div>`;
+    <button class="ghost press hold del" data-act="hidel" data-id="${r.id}" style="margin-top:14px">Hold to delete</button></div>`;
 }
 
 /* ---------- storage totes: a number on the label, a place, and what's inside. Shared by both phones. ---------- */
@@ -1223,7 +1243,7 @@ function toteView() {
     <form class="qa slim" data-form="tput" autocomplete="off"><div class="row"><textarea class="fld" name="lines" rows="1" placeholder="Add what's in it" maxlength="2000" autocapitalize="sentences" aria-label="Add to Tote ${n}"></textarea><button class="add press" type="submit" aria-label="Add">${ic('plus')}</button></div></form>
     <button class="more press" data-act="dumpopen" data-k="tote" data-id="${t.id}">${ic('mic')}Say what's inside</button>
     ${lines.length ? `<button class="ghost press" data-act="tempty" data-id="${t.id}" style="margin-top:18px">Empty it</button>` : ''}
-    <button class="ghost press" data-act="tdel" data-id="${t.id}" style="margin-top:${lines.length ? 10 : 18}px">Delete tote</button>
+    <button class="ghost press hold del" data-act="totedel" data-id="${t.id}" style="margin-top:${lines.length ? 10 : 18}px">Hold to delete tote</button>
   </main>
   ${dock('settings')}`;
 }
@@ -1265,7 +1285,7 @@ function choreRow(c, today) {
   return `<div class="it${late ? ' late' : ''}">${`<button class="cb press" data-act="cdone" data-id="${c.id}" role="checkbox" aria-checked="false" aria-label="Done: ${esc(c.title)}"></button>`}
     <button class="nm" data-act="citem" data-id="${c.id}">${esc(c.title)}<span class="meta"><b>${S.dueLabel(due, today)}</b> · ${esc(S.repeatLabel(c))}</span></button>
     ${c.howto ? `<button class="qbtn press" data-act="howto" data-id="${c.id}" aria-expanded="${!!open}" aria-label="How to">${ic('q')}</button>` : ''}
-    <span class="who${whoKey(c) === 'me' ? ' me' : ''}" title="${esc(whoLine(c))}">${esc(whoInitial(c))}</span></div>
+    ${avatar(c.assignee || 'either')}</div>
     ${fit ? fitRow(c, fit) : ''}
     ${open ? `<div class="howto"><ol>${c.howto.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => `<li>${linkify(l.replace(/^\d+[.)]\s*/, ''))}</li>`).join('')}</ol></div>` : ''}`;
 }
@@ -1394,7 +1414,7 @@ function choreSheet(c) {
         <button class="frow swr" role="switch" aria-checked="${c.active}" data-act="cactive" data-id="${c.id}">Switched on<span class="tg" aria-hidden="true"></span></button>
       </div>
       ${hist ? `${sec('History')}<div class="hist">${hist}</div>` : ''}
-      <button class="ghost press" data-act="cdel" data-id="${c.id}" style="margin-top:14px">Delete chore</button>
+      <button class="ghost press hold del" data-act="cdel" data-id="${c.id}" style="margin-top:14px">Hold to delete chore</button>
     </div>`;
 }
 
@@ -1409,7 +1429,7 @@ function taskSheet(t) {
     </div>
     ${sec('Notes')}
     <textarea class="ta" data-field="notes" data-id="${t.id}" rows="3" placeholder="Optional">${esc(t.notes || '')}</textarea>
-    <button class="ghost press" data-act="tdel" data-id="${t.id}" style="margin-top:14px">Delete task</button>`;
+    <button class="ghost press hold del" data-act="tdel" data-id="${t.id}" style="margin-top:14px">Hold to delete task</button>`;
 }
 
 /* --- today, calendar, kids, event shifts --- */
@@ -1547,14 +1567,14 @@ function timeline(date) {
     if (e.all_day) continue;
     const mins = Math.round((Date.parse(e.ends_at) - Date.parse(e.starts_at)) / 60000);
     const dur = mins >= 60 ? `${+(mins / 60).toFixed(1)} hr${mins === 60 ? '' : 's'}` : `${mins} min`;
-    items.push({ k: hhmmOf(e.starts_at), t: timeOf(e.starts_at), w: e.kind === 'meeting' ? 'Work meeting' : e.title || 'Busy', sub: e.kind === 'event_shift' ? `${D.hoursLabel(e.starts_at, e.ends_at, TZ, true)}` : dur, tag: e.kind === 'event_shift' ? 'Event shift' : '', cls: 'ev' });
+    items.push({ k: hhmmOf(e.starts_at), t: timeOf(e.starts_at), w: e.kind === 'meeting' ? 'Work meeting' : e.title || 'Busy', sub: e.kind === 'event_shift' ? `${D.hoursLabel(e.starts_at, e.ends_at, TZ, true)}` : dur, tag: e.kind === 'event_shift' ? 'Event shift' : '', cls: 'ev', who: calOwner() });
   }
-  if (unionOn(date) && canUnion(date)) items.push({ k: hm(daySet().union_start), t: span(daySet().union_start, daySet().union_end), w: 'Union office', sub: 'Union EMS', cls: 'ev' });
-  for (const r of routinesOn(date)) items.push({ k: hm(r.start_time), t: span(r.start_time, r.end_time), w: r.title, sub: routineWho(r), cls: 'ev' });
-  for (const a of apptsOn(date)) if (!quietForMe(a)) items.push({ k: hhmmOf(a.starts_at), t: timeOf(a.starts_at), w: a.title, sub: ['Kids', takerLine(a)].filter(Boolean).join(' · '), tag: !mine() && atWork(a) ? `${ownerName()}’s working` : '', cls: 'ev', go: '#/kids' });
+  if (unionOn(date) && canUnion(date)) items.push({ k: hm(daySet().union_start), t: span(daySet().union_start, daySet().union_end), w: 'Union office', sub: 'Union EMS', cls: 'ev', who: calOwner() });
+  for (const r of routinesOn(date)) items.push({ k: hm(r.start_time), t: span(r.start_time, r.end_time), w: r.title, sub: routineWho(r), cls: 'ev', who: r.who || 'kids' });
+  for (const a of apptsOn(date)) if (!quietForMe(a)) items.push({ k: hhmmOf(a.starts_at), t: timeOf(a.starts_at), w: a.title, sub: ['Kids', takerLine(a)].filter(Boolean).join(' · '), tag: !mine() && atWork(a) ? `${ownerName()}’s working` : '', cls: 'ev', go: '#/kids', who: takerOf(a) });
   items.push(napSet
-    ? { k: hm(nap[0]), t: span(nap[0], nap[1]), w: 'Nap', sub: '', nap: true }
-    : { k: hm(nap[0]), t: span(nap[0], nap[1]), w: 'Nap', sub: `About ${napLen(ds.nap_minutes)}`, nap: true, window: true });
+    ? { k: hm(nap[0]), t: span(nap[0], nap[1]), w: 'Nap', sub: '', nap: true, who: 'kids' }
+    : { k: hm(nap[0]), t: span(nap[0], nap[1]), w: 'Nap', sub: `About ${napLen(ds.nap_minutes)}`, nap: true, window: true, who: 'kids' });
   const withHow = (m) => { const t = mealTitle(m), r = m && m.recipe_id ? findRow('recipes', m.recipe_id) : null, k = r && M.methodLabel(r.method); return t && k ? `${t} · ${k}` : t; };
   const din = withHow(mealOf(M.slotOf(date))), lun = lunchOn() ? withHow(mealOf(M.slotOf(date, 'lunch'))) : '';
   if (lun) items.push({ k: '12:00', t: clock('12:00'), w: 'Lunch', sub: lun });
@@ -1577,7 +1597,7 @@ function tlHtml(date, withNapBtn) {
         : `<button class="mini press go" data-act="napnow" data-date="${date}">Down now</button><button class="mini press" data-act="napedit" data-date="${date}" aria-label="Pick a nap time">${ic('chev')}</button>`;
     }
     const cur = withNapBtn && x.nap && napSet && now >= hm(nap[0]) && now < hm(nap[1]);
-    return `<div class="r ${x.cls || ''}${cur ? ' now' : ''}"><span class="t">${esc(x.t)}</span><span class="w">${esc(x.w)}${x.tag ? `<span class="tag2">${esc(x.tag)}</span>` : ''}${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span>${btn}</div>`;
+    return `<div class="r ${x.cls || ''}${cur ? ' now' : ''}"><span class="t">${esc(x.t)}</span><span class="w">${esc(x.w)}${x.tag ? `<span class="tag2">${esc(x.tag)}</span>` : ''}${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span>${btn}${x.who && !btn ? avatar(x.who) : ''}</div>`;
   };
   return `${allDay.length ? `<div class="alld">${allDay.map((e) => `<span>${esc(e.title || 'Busy')}</span>`).join('')}</div>` : ''}<div class="tl rise d1">${items.map(row).join('')}</div>`;
 }
@@ -1659,9 +1679,6 @@ function todayCards(today) {
   const kidLine = [nextAppt && `${nextAppt.title} ${S.dueLabel(D.localDateOf(Date.parse(nextAppt.starts_at), TZ), today).toLowerCase()}`, kidsLow && `${kidsLow} supplies low`].filter(Boolean).join(' · ');
   cards.push(`<a class="card press rise d1" href="#/kids"><div class="ic">${ic('kid')}</div><div><b>Kids</b><small>${esc(kidLine || 'Appointments and supplies')}</small></div></a>`);
   const toGet = groceryOpen().length; if (toGet) cards.push(`<a class="card press rise d2" href="#/grocery"><div class="ic">${ic('cart')}</div><div><b>Grocery</b><small>${plural(toGet, 'thing')} to get</small></div></a>`);
-  const out = pantry().filter((x) => x.status === 'out').length, low = pantry().filter((x) => x.status === 'low').length;
-  const kl = [out && `${out} out`, low && `${low} low`].filter(Boolean).join(', ');
-  if (kl) cards.push(`<a class="card press rise d2" href="#/kitchen"><div class="ic">${ic('box')}</div><div><b>Kitchen</b><small>${kl}</small></div></a>`);
   const nextShift = eventShifts().filter((e) => e.start_date >= today).pop();
   if (nextShift && mine()) cards.push(`<a class="card press rise d2" href="#/events"><div class="ic">${ic('cal')}</div><div><b>Event shifts</b><small>Next: ${esc(nextShift.title)} ${S.dueLabel(nextShift.start_date, today).toLowerCase()}</small></div></a>`);
   return cards.join('');
@@ -1708,7 +1725,15 @@ function todoToday(td) {
 function taskRowToday(t, td) {
   return `<div class="it"><button class="cb press" data-act="tdone" data-id="${t.id}" role="checkbox" aria-checked="false" aria-label="Done: ${esc(t.title)}"></button>
     <button class="nm" data-act="titem" data-id="${t.id}">${esc(t.title)}<span class="meta">${t.due_date ? (S.isOverdue(t, td) ? `<b>${S.dueLabel(t.due_date, td)}</b>` : 'Due today') : 'Flagged'} · Task</span></button>
-    <button class="flag press${t.priority ? ' on' : ''}" data-act="tflag" data-id="${t.id}" aria-pressed="${!!t.priority}" aria-label="Priority">${ic('flag')}</button></div>`;
+    <button class="flag press${t.priority ? ' on' : ''}" data-act="tflag" data-id="${t.id}" aria-pressed="${!!t.priority}" aria-label="Priority">${ic('flag')}</button>${avatar(t.assignee || 'either')}</div>`;
+}
+// Today: kitchen things that are low or out, out first. Mark them or send them to grocery right here.
+function lowHtml() {
+  const items = pantry().filter((p) => p.status === 'out' || p.status === 'low')
+    .sort((a, b) => (a.status === b.status ? 0 : a.status === 'out' ? -1 : 1) || a.name.localeCompare(b.name));
+  if (!items.length) return '';
+  const shown = items.slice(0, 4), more = items.length - shown.length;
+  return `${sec('Running low', items.length)}<div class="list rise d1">${shown.map(pantryRow).join('')}</div>${more ? `<a class="clear press moreh" href="#/kitchen">${plural(more, 'more')} in Kitchen</a>` : ''}`;
 }
 function todoHtml(td) {
   const { mine, myTasks, theirs, doneToday } = todoToday(td);
@@ -1807,6 +1832,7 @@ function homeView() {
     ${setup}
     ${mine() ? shiftHero(td) : myDayHero(td)}
     ${todoHtml(td)}
+    ${lowHtml()}
     ${tomorrowHtml(td)}
     ${headsUp(td)}
     ${sec('Today')}${tlHtml(td, true)}
@@ -1921,7 +1947,7 @@ function activitySheet(a) {
       ${sec('Materials', 'One per line')}<textarea class="ta" data-af="materials" data-id="${a.id}" rows="4" placeholder="Flour&#10;Salt&#10;Ribbon">${esc(a.materials || '')}</textarea>
       ${sec('Notes')}<textarea class="ta" data-af="notes" data-id="${a.id}" rows="3" placeholder="Optional">${esc(a.notes || '')}</textarea>
       <button class="ghost press" data-act="adone" data-id="${a.id}" style="margin-top:14px">${a.done_at ? 'Do it again' : 'Mark done'}</button>
-      <button class="ghost press" data-act="adel" data-id="${a.id}" style="margin-top:10px">Delete</button>
+      <button class="ghost press hold del" data-act="adel" data-id="${a.id}" style="margin-top:10px">Hold to delete</button>
     </div>`;
 }
 // Today: an activity planned for today, with what it needs.
@@ -1953,7 +1979,7 @@ function routineSheet(r) {
         <div class="pair2"><label>From<input class="dt" name="from" type="date" required></label><label>To<input class="dt" name="to" type="date" required></label></div>
         <button class="ghost press" type="submit">${ic('plus')}Add break</button>
       </form>
-      <button class="ghost press" data-act="rtdel" data-id="${r.id}" style="margin-top:14px">Delete</button>
+      <button class="ghost press hold del" data-act="rtdel" data-id="${r.id}" style="margin-top:14px">Hold to delete</button>
     </div>`;
 }
 
@@ -1968,7 +1994,7 @@ function kidSheet(k) {
     ${k.kind === 'appointment' && atWork(k) ? `<p class="hint">${calOwner() === myId() ? 'You’re working then' : `${esc(ownerName())}’s working then`}${k.taker ? '' : `, so ${esc(userName(otherParent()) || 'the other parent')} is set to take it`}.</p>` : ''}
     ${sec('Notes')}<textarea class="ta" data-kf="notes" data-id="${k.id}" rows="3" placeholder="Optional">${esc(k.notes || '')}</textarea>
     ${k.kind === 'appointment' && k.starts_at && !quietForMe(k) ? `<div class="acts2" style="margin-top:12px">${calButtons(k)}</div>` : ''}
-    <button class="ghost press" data-act="kdel" data-id="${k.id}" style="margin-top:12px">Delete</button>`;
+    <button class="ghost press hold del" data-act="kdel" data-id="${k.id}" style="margin-top:12px">Hold to delete</button>`;
 }
 
 // Which calendar "Add" opens on this phone: 'google', 'apple', or null (ask each time). Per phone.
@@ -2064,6 +2090,7 @@ function sheetView() {
   let body = '';
   if (s.type === 'addfrom') body = addFromSheet(s.tab);
   else if (s.type === 'gitem') body = groceryItemSheet(findRow('grocery_items', s.id));
+  else if (s.type === 'act') body = actionSheet(s.k, s.id);
   else if (s.type === 'pitem') body = pantryItemSheet(findRow('pantry_items', s.id));
   else if (s.type === 'chore') body = choreSheet(findRow('tasks', s.id));
   else if (s.type === 'task') body = taskSheet(findRow('tasks', s.id));
@@ -2091,6 +2118,29 @@ function sheetView() {
   if (!body) { ui.sheet = null; return ''; }
   return `<div class="scrim" data-act="close"></div><div class="bs${['addfrom', 'chore', 'meal', 'recipe', 'ingr', 'ai', 'paste', 'planpaste', 'plan', 'routine', 'sayall', 'sayreview', 'fitweek', 'dump', 'dumpreview', 'activity'].includes(s.type) ? '' : ' short'}" role="dialog" aria-modal="true">
     <div class="grab" data-act="close"></div>${body}</div>`;
+}
+
+// The action sheet: what you can do to one chore, task, or grocery item. Edit opens the full sheet.
+function actionSheet(k, id) {
+  const x = findRow(k === 'g' ? 'grocery_items' : 'tasks', id);
+  if (!x || x.deleted_at) return '';
+  const name = k === 'g' ? x.name : x.title;
+  const done = k === 'g' ? !!x.checked_at : k === 't' && !!x.done_at;
+  const row = (act, label, icon, extra = '') => `<button class="opt aopt press" data-act="${act}" data-k="${k}" data-id="${id}"${extra}>${ic(icon)}<span>${label}</span></button>`;
+  const who = k === 'g' ? '' : (() => {
+    const cur = !x.assignee ? 'either' : x.assignee === myId() ? 'me' : 'partner';
+    const b = (v, l) => `<button class="${cur === v ? 'on' : ''}" data-act="cwho" data-id="${id}" data-v="${v}" aria-pressed="${cur === v}">${cur === v ? ic('check') : ''}${esc(l)}</button>`;
+    return `<p class="gt">Reassign</p><div class="seg sm actwho" role="group" aria-label="Whose it is">${b('me', 'Me')}${partnerId() ? b('partner', userName(partnerId())) : ''}${b('either', 'Either')}</div>`;
+  })();
+  return `<h2 class="acth">${esc(name)}</h2>
+    <div class="list opts">
+      ${done ? '' : row('adone', k === 'g' ? 'Got it' : 'Mark done', 'check')}
+      ${k === 'g' ? row('aedit', x.store ? 'Change store' : 'Pick a store', 'bag') : row('asnooze', 'Snooze to tomorrow', 'cal')}
+      ${k === 'g' ? '' : row('aedit', 'Edit', 'chev')}
+    </div>
+    ${who}
+    <button class="ghost press hold del actdel" data-act="${{ c: 'cdel', t: 'tdel', g: 'gdel' }[k]}" data-id="${id}">Hold to delete</button>
+    <button class="ghost press" data-act="close" style="margin-top:10px">Cancel</button>`;
 }
 
 function addFromSheet(tab) {
@@ -2131,7 +2181,7 @@ function groceryItemSheet(g) {
     <p class="hint" style="margin:-6px 4px 14px">${st ? `On your Staples list${st.store ? ` for ${storeName(st.store)}` : ''}, ready to add again with one tap.` : 'Turn on to keep it on your Staples list, under the store you pick.'}</p>
     <p class="gt">Store</p>
     <div class="list opts">${STORES.map(([k, l]) => opt(k, l)).join('')}${opt(null, 'No store yet')}</div>
-    <button class="ghost press" data-act="gdel" data-id="${g.id}">Remove from list</button>`;
+    <button class="ghost press hold del" data-act="gdel" data-id="${g.id}">Hold to remove</button>`;
 }
 
 /* "Say it all": dictate the whole kitchen, review, then save. */
@@ -2144,7 +2194,7 @@ function stapleSheet(x) {
   return `<h2>${esc(x.name)}<button class="lnk" data-act="sback">Done</button></h2>
     <p class="gt">${costco ? 'Group' : 'Get it at'}</p>
     <div class="list opts">${opts.map(([k, l]) => `<button class="opt press${cur === k ? ' on' : ''}" data-act="sset" data-id="${x.id}" data-v="${k || ''}">${l}${cur === k ? ic('check') : ''}</button>`).join('')}</div>
-    <button class="ghost press" data-act="sdel" data-id="${x.id}">Remove from ${costco ? 'the Costco list' : 'Staples'}</button>`;
+    <button class="ghost press hold del" data-act="sdel" data-id="${x.id}">Hold to remove from ${costco ? 'the Costco list' : 'Staples'}</button>`;
 }
 
 /* ---------- brain dump: type or dictate everything, each line or sentence becomes its own item ---------- */
@@ -2203,7 +2253,7 @@ function pantryItemSheet(p) {
   return `<h2>${esc(p.name)}</h2>
     <p class="gt">Kept in</p>
     <div class="list opts">${LOCS.map(opt).join('')}</div>
-    <button class="ghost press" data-act="pdel" data-id="${p.id}">Remove from kitchen</button>`;
+    <button class="ghost press hold del" data-act="pdel" data-id="${p.id}">Hold to remove from kitchen</button>`;
 }
 
 /* --- settings --- */
@@ -2357,6 +2407,7 @@ async function importChores(file) {
 
 /* ---------- render + events ---------- */
 let current = '';
+const scrollMem = {}; // per screen, so Back lands where you were
 const ROUTES = ['home', 'grocery', 'kitchen', 'chores', 'reset', 'settings', 'calendar', 'kids', 'events', 'house', 'storage'];
 function route() {
   if (!api.getSession()) return 'signin';
@@ -2382,7 +2433,8 @@ function render({ soft = false, keepFocus = null, fx = null } = {}) {
     ? { sel: `[data-form="${act.form.dataset.form}"] input[name="${act.name}"]`, value: act.value, start: act.selectionStart, end: act.selectionEnd }
     : null;
   if (destroyFx) { destroyFx(); destroyFx = null; }
-  const scroll = r === current ? $app.scrollTop : 0; // the whole page scrolls now, title included
+  const prevTop = $app.scrollTop;
+  const scroll = r === current ? prevTop : 0; // the whole page scrolls now, title included
   const sScroll = r === current ? $app.querySelector('.bs .scroll')?.scrollTop || 0 : 0;
   $app.className = `scr-${r}${(soft && r === current) || PREVIEW ? ' still' : ''}`;
   $app.innerHTML = VIEWS[r]() + (r === 'signin' ? '' : sheetView());
@@ -2390,7 +2442,11 @@ function render({ soft = false, keepFocus = null, fx = null } = {}) {
     $app.scrollTop = scroll;
     const ss = $app.querySelector('.bs .scroll'); if (ss) ss.scrollTop = sScroll;
   }
-  if (r !== current) $app.scrollTop = 0;
+  if (r !== current) {
+    scrollMem[current] = prevTop;
+    const back = BACK[current] && BACK[current][0] === `#/${r}`; // going up to the screen you came from
+    $app.scrollTop = back ? scrollMem[r] || 0 : 0;
+  }
   current = r;
   if (keepFocus) $app.querySelector(keepFocus)?.focus();
   if (typing) {
@@ -2538,6 +2594,7 @@ $app.addEventListener('click', (e) => {
   if (link) { e.preventDefault(); if (location.hash !== link.getAttribute('href')) location.replace(link.getAttribute('href')); return; }
   const t = e.target.closest('[data-theme],[data-act]');
   if (!t || t.tagName === 'INPUT') return;
+  if (t.classList.contains('hold') && !t.dataset.held && e.detail !== 0) { holdHint(t); return; }
   if (t.dataset.theme) { T.setTheme(t.dataset.theme); render({ soft: true }); return; }
   const a = t.dataset.act, id = t.dataset.id;
   const soft = (fx) => render({ soft: true, keepFocus: '__none', fx });
@@ -2559,9 +2616,25 @@ $app.addEventListener('click', (e) => {
       return;
     // grocery
     case 'gcheck': { const was = groceryOpen().length; toggleGrocery(id); if (was > 0 && !groceryOpen().length) setTimeout(() => cheer('grocery', true), 300); return soft([[`[data-act="gcheck"][data-id="${id}"]`, 'jelly']]); }
-    case 'gstorepick': ui.gstore = t.dataset.v; ls.set(K.gstore, ui.gstore); return soft();
+    case 'gacc': { const v = t.dataset.v; ui.gstore = t.getAttribute('aria-expanded') === 'true' ? 'closed' : v; ls.set(K.gstore, ui.gstore); return soft(); }
     case 'gclear': { const gone = groceryDone().map((g) => ({ ...g })); gone.forEach((g) => removeRow('grocery_items', g.id)); offerUndo(`Cleared ${plural(gone.length, 'item')}`, () => gone.forEach((g) => restoreRow('grocery_items', g))); return soft(); }
-    case 'gitem': ui.sheet = { type: 'gitem', id }; return soft();
+    case 'gitem': ui.sheet = t.dataset.direct ? { type: 'gitem', id } : { type: 'act', k: 'g', id }; return soft();
+    case 'aedit': ui.sheet = { type: { c: 'chore', t: 'task', g: 'gitem' }[t.dataset.k], id }; return soft();
+    case 'adone': {
+      const k = t.dataset.k; ui.sheet = null;
+      if (k === 'g') { const was = groceryOpen().length; toggleGrocery(id); if (was > 0 && !groceryOpen().length) setTimeout(() => cheer('grocery', true), 300); return soft(); }
+      const x = findRow('tasks', id); if (!x) return soft();
+      if (k === 'c') { const prev = { due_date: x.due_date, done_at: x.done_at || null }, ev = closeChore(x, 'done'); offerUndo(`Done: ${x.title}`, () => undoClose(x, prev, ev)); cheerAfterDone('chore'); }
+      else if (!x.done_at) { const ev = recordEvent(x, 'done', x.due_date || todayStr()); updateRow('tasks', id, { done_at: new Date().toISOString() }); offerUndo(`Done: ${x.title}`, () => undoClose(x, { done_at: null }, ev)); setTimeout(() => cheerAfterDone('task'), 250); }
+      return soft();
+    }
+    case 'asnooze': {
+      const x = findRow('tasks', id); if (!x) return;
+      const old = x.due_date || null; ui.sheet = null;
+      updateRow('tasks', id, { due_date: S.addDays(todayStr(), 1) });
+      offerUndo(`Moved to tomorrow: ${x.title}`, () => updateRow('tasks', id, { due_date: old }));
+      return soft();
+    }
     case 'gstore': {
       const g = findRow('grocery_items', id), store = t.dataset.store || null;
       updateRow('grocery_items', id, { store });
@@ -2683,7 +2756,7 @@ $app.addEventListener('click', (e) => {
       offerUndo(`Emptied Tote ${tt.num}`, () => updateRow('storage_totes', id, { contents: old }));
       return soft();
     }
-    case 'tdel': {
+    case 'totedel': {
       const tt = findRow('storage_totes', id); if (!tt) return;
       const snap = { ...tt };
       removeRow('storage_totes', id);
@@ -2710,6 +2783,7 @@ $app.addEventListener('click', (e) => {
       return;
     }
     case 'pitem': ui.sheet = { type: 'pitem', id }; return soft();
+    case 'rchip': ui.rchip = t.dataset.v; return soft();
     case 'ploc': updateRow('pantry_items', id, { location: t.dataset.loc }); ui.sheet = null; return soft();
     case 'pdel': { const p = { ...findRow('pantry_items', id) }; removeRow('pantry_items', id); offerUndo(`Removed ${p.name}`, () => restoreRow('pantry_items', p)); ui.sheet = null; return soft(); }
     // meals and recipes
@@ -2816,7 +2890,7 @@ $app.addEventListener('click', (e) => {
     // chores
     case 'ctab': ui.choreTab = t.dataset.v; ls.set(K.choreTab, ui.choreTab); return soft();
     case 'cwhof': ui.who = t.dataset.v; ls.set(K.who, ui.who); return soft();
-    case 'citem': ui.sheet = { type: 'chore', id }; return soft();
+    case 'citem': ui.sheet = { type: 'act', k: 'c', id }; return soft();
     case 'howto': ui.howto = ui.howto === id ? null : id; return soft();
     case 'clater': ui.showLater = !ui.showLater; return soft();
     case 'cdone': case 'cskip': {
@@ -2884,7 +2958,7 @@ $app.addEventListener('click', (e) => {
       else { const ev = recordEvent(x, 'done', x.due_date || todayStr()); updateRow('tasks', id, { done_at: new Date().toISOString() }); offerUndo(`Done: ${x.title}`, () => undoClose(x, { done_at: null }, ev)); setTimeout(() => cheerAfterDone('task'), 250); }
       return soft([[`[data-act="tdone"][data-id="${id}"]`, 'jelly']]);
     }
-    case 'titem': ui.sheet = { type: 'task', id }; return soft();
+    case 'titem': ui.sheet = { type: 'act', k: 't', id }; return soft();
     case 'tflag': { const x = findRow('tasks', id); if (x) updateRow('tasks', id, { priority: !x.priority }); return soft([[`.flag[data-id="${id}"]`, 'jelly']]); }
     case 'tshowdone': ui.showDone = !ui.showDone; return soft();
     case 'tdel': { const x = { ...findRow('tasks', id) }; removeRow('tasks', id); offerUndo(`Deleted ${x.title}`, () => restoreRow('tasks', x)); ui.sheet = null; return soft(); }
@@ -3074,10 +3148,33 @@ function syncAddButton(input) {
 }
 $app.addEventListener('input', (e) => {
   if (e.target.classList.contains('fld')) syncAddButton(e.target);
+  if (e.target.form?.dataset.form === 'rfind') { ui.rq = e.target.value; render({ soft: true }); return; }
   if (e.target.form?.dataset.form === 'tfind') { ui.findQ = e.target.value; const box = $app.querySelector('#tres'); if (box) box.innerHTML = toteResults(); }
 });
 
-const RIPPLE = '.pday .m,.pri,.add,.chip,.tag,.plus,.opt,.send,.seg > button,.dock a,.hlo button,.clear,.ghost,.tile,.card,.hero.press,.it .nm,.lnk,.pick,.fchip,.skipb,.more,.flag,.qbtn,.months button';
+const RIPPLE = '.acch,.pday .m,.pri,.add,.chip,.tag,.plus,.opt,.send,.seg > button,.dock a,.hlo button,.clear,.ghost,.tile,.card,.hero.press,.it .nm,.lnk,.pick,.fchip,.skipb,.more,.flag,.qbtn,.months button';
+// Hold to delete: the fill grows over 800ms while held and drains back if you let go early.
+// A quick tap only says how. When the hold finishes, the lifted finger's click is swallowed so it can't hit what's underneath.
+let holdT = null, holdBtn = null, holdXY = null, swallowUntil = 0;
+function holdHint(b) {
+  if (b.dataset.lbl) return;
+  b.dataset.lbl = b.textContent; b.textContent = 'Press and hold';
+  setTimeout(() => { if (b.isConnected) { b.textContent = b.dataset.lbl; delete b.dataset.lbl; } }, 1400);
+}
+const holdStop = () => { clearTimeout(holdT); holdT = null; holdBtn?.classList.remove('holding'); holdBtn = null; };
+$app.addEventListener('pointerdown', (e) => {
+  const b = e.target.closest('.hold');
+  if (!b || e.button > 0) return;
+  holdStop(); holdBtn = b; holdXY = [e.clientX, e.clientY];
+  if (b.dataset.lbl) { b.textContent = b.dataset.lbl; delete b.dataset.lbl; }
+  b.classList.add('holding');
+  holdT = setTimeout(() => { holdStop(); swallowUntil = Date.now() + 700; b.dataset.held = '1'; b.click(); }, 800);
+});
+['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => $app.addEventListener(ev, () => { if (holdBtn) holdStop(); }));
+$app.addEventListener('pointermove', (e) => { if (holdBtn && Math.hypot(e.clientX - holdXY[0], e.clientY - holdXY[1]) > 12) holdStop(); });
+$app.addEventListener('contextmenu', (e) => { if (e.target.closest('.hold')) e.preventDefault(); });
+$app.addEventListener('click', (e) => { if (e.detail !== 0 && Date.now() < swallowUntil) { e.stopPropagation(); e.preventDefault(); swallowUntil = 0; } }, true);
+
 $app.addEventListener('pointerdown', (e) => {
   const b = e.target.closest(RIPPLE);
   if (!b || matchMedia('(prefers-reduced-motion: reduce)').matches) return;

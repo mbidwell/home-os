@@ -23,6 +23,7 @@ const MAX_ANIM = 300;   // UI motion ceiling, ms
 const ALLOW_ANIM = [
   [/infinite/, 'ambient loops (spinners, glow, shimmer) are not a wait on the user'],
   [/confetti|cheer|burst/, 'the celebration is the peak moment; it never blocks a tap'],
+  [/\.hold\.holding/, 'hold to delete fills over 800ms on purpose: the hold is the confirmation'],
 ];
 // Small targets that are fine: text inputs are sized by their row, the sheet's grab bar has a large invisible hit area.
 const ALLOW_TAP = [
@@ -45,6 +46,8 @@ const SCREENS = [
   ['kitchen-stock', 'preview=kitchen&ktab=stock'],
   ['kitchen-meals', 'preview=kitchen&ktab=meals'],
   ['kitchen-recipes', 'preview=kitchen&ktab=recipes'],
+  ['kitchen-recipes-filter', 'preview=kitchen&ktab=recipes&rchip=quick'],
+  ['kitchen-recipes-none', 'preview=kitchen&ktab=recipes&rq=zzz'],
   ['chores', 'preview=chores&tab=chores'],
   ['tasks', 'preview=chores&tab=tasks'],
   ['reset', 'preview=reset'],
@@ -68,7 +71,7 @@ const SCREENS = [
   ['stress-sunday-reset', 'preview=reset&day=2026-12-06'],
 ];
 const SHEETS = ['addfrom', 'gitem', 'pitem', 'chore', 'task', 'kid', 'activation', 'nap', 'meal', 'recipe', 'ingr', 'ai', 'paste', 'planpaste',
-  'routine', 'sayall', 'sayreview', 'fitweek', 'house', 'plan', 'addcal', 'staple', 'dump', 'dumpk', 'dumpreview', 'activity', 'tote'];
+  'routine', 'sayall', 'sayreview', 'fitweek', 'house', 'plan', 'addcal', 'staple', 'dump', 'dumpk', 'dumpreview', 'activity', 'tote', 'actc', 'actt', 'actg'];
 const CASES = [
   ...SCREENS.map(([n, q]) => [n, q]),
   ...SHEETS.map((s) => [`sheet:${s}`, `preview=home&msheet=${s}${s === 'addfrom' ? '&sheet=staples' : ''}${s === 'house' ? '' : ''}`]),
